@@ -459,6 +459,9 @@ public sealed class SchedulerCancellationResourceIntegrationTests : IDisposable
         public override Task<PluginExecutionResult> RunAsync(PluginRoot root, PluginId id, PluginApprovalIdentity expectedApproval, CancellationToken cancellationToken) =>
             ContendAsync("run", () => inner.RunAsync(root, id, expectedApproval, cancellationToken), cancellationToken);
 
+        public override Task<CommandActionOutcome> RunCommandActionAsync(PluginRoot root, PluginId id, PluginApprovalIdentity expectedApproval, TrayWisp.Core.Output.CommandAction action, TimeSpan timeout, CancellationToken cancellationToken) =>
+            inner.RunCommandActionAsync(root, id, expectedApproval, action, timeout, cancellationToken);
+
         private T Contend<T>(string operation, Func<T> call, CancellationToken token)
         {
             Task release = Hold(token, out Func<bool> done);

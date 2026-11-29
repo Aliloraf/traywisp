@@ -50,6 +50,10 @@ internal sealed class PluginEntry(PluginDescriptor descriptor)
 
     public bool ManualPending { get; set; }
 
+    // When the pending manual refresh was requested by an output action: the approval its output was published under. Such
+    // a request runs only under exactly that approval and is dropped by any invalidation (see Supersede).
+    public PluginApprovalIdentity? ManualExpectedApproval { get; set; }
+
     public long ManualRequestedTimestamp { get; set; }
 
     public int ConsecutiveFailures { get; set; }
@@ -70,6 +74,15 @@ internal sealed class PluginEntry(PluginDescriptor descriptor)
     public ScheduledPlugin? Cached { get; set; }
 }
 
+internal enum AttemptKind
+{
+    // A run of the plugin through the execution engine.
+    PluginRun,
+
+    // A command action of the plugin's published output (PluginScheduler.RunCommandActionAsync).
+    CommandAction,
+}
+
 internal enum AttemptPhase
 {
     // Dispatched; the execution engine has not been called yet.
@@ -84,9 +97,12 @@ internal enum AttemptPhase
 
 // One dispatched run. It keeps its execution slot, and its plugin identity, until it has completed, even when the entry it
 // was dispatched for is removed or replaced.
-internal sealed class Attempt(long id, PluginEntry entry, long revision, PluginApprovalIdentity expected, RefreshTrigger trigger, long startTimestamp, DateTimeOffset startedAtUtc)
+internal sealed class Attempt(long id, PluginEntry entry, long revision, PluginApprovalIdentity expected, RefreshTrigger trigger, long startTimestamp, DateTimeOffset startedAtUtc, AttemptKind kind = AttemptKind.PluginRun)
 {
     public long Id { get; } = id;
+
+    // A plugin run or a command action. Both hold one execution slot and the plugin identity until they have ended.
+    public AttemptKind Kind { get; } = kind;
 
     public PluginId PluginId { get; } = entry.Id;
 
@@ -109,6 +125,10 @@ internal sealed class Attempt(long id, PluginEntry entry, long revision, PluginA
     public long StartTimestamp { get; } = startTimestamp;
 
     public DateTimeOffset StartedAtUtc { get; } = startedAtUtc;
+
+    // The caller's token of a command action. Connected to Cancellation by a registration made before the attempt existed;
+    // read directly where a late callback must not matter. Never disposed or waited on here.
+    public CancellationToken CallerToken { get; init; }
 
     // Owned by the scheduler, which disposes it exactly once (PluginScheduler.TryReleaseCancellation, under its lock) when
     // nothing can use it any more. It must be disposed: although it has no timer and no linked token, a wait on its token
@@ -155,6 +175,12 @@ internal sealed class SchedulerTestHooks
 
     // Replaces the capacity of the cleanup registry, so its fail-closed behavior can be tested.
     public int? MaxCleanupIncidents { get; init; }
+
+    // Called by a command action's caller after its token was registered, before the lock that reserves the attempt.
+    public Action<PluginId>? ActionReserving { get; init; }
+
+    // Called by a URL action's worker after its final check, immediately before the handoff.
+    public Action<PluginId>? HandoffStarting { get; init; }
 
     // Called on an attempt's worker after dispatch, before the scheduler decides whether the attempt still starts.
     public Action<PluginId>? AttemptStarting { get; init; }

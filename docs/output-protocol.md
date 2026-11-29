@@ -230,7 +230,7 @@ Homoglyphs and invisible characters inside otherwise visible text (such as zero-
 
 ## Actions
 
-An action is an **untrusted request**, not permission to do anything. The parser only produces data. Any future code that carries out an action must first pass the Phase 3 trust check (the producing plugin is still approved under the same approval identity, `PluginExecutionResult.Approval`, see [trust-model.md](trust-model.md#approval-generations-and-stale-output)) and use the same execution safeguards as plugin runs (direct launch with explicit arguments, timeouts, bounded output). The Phase 4 engine executes no action. See [security.md](security.md#output-driven-actions).
+An action is an **untrusted request**, not permission to do anything. The parser only produces data. Code that carries out an action must first pass the Phase 3 trust check (the producing plugin is still approved under the same approval identity, see [trust-model.md](trust-model.md#approval-generations-and-stale-output)) and use the same execution safeguards as plugin runs (direct launch with explicit arguments, timeouts, bounded output). Since Phase 7 the tray host does exactly that, and only for actions of the plugin's current published output; see [output-actions.md](output-actions.md), which also lists the subset it supports (for example, programs only by a fully qualified `.exe` path, and no `terminal=true`).
 
 | Parameters | Result |
 | --- | --- |
@@ -253,7 +253,7 @@ An action is an **untrusted request**, not permission to do anything. The parser
   - at most **32 arguments**, so the indices are `param0`–`param31` or `param1`–`param32`;
   - rejected (`TW442`, or `TW432` for duplicates): a duplicated index, leading zeros (`param01`), a missing index (`param`), an index above 32 (including indices that would overflow an integer), and values with control characters, lone surrogates or bidirectional controls;
   - arguments are ordered by **numeric** index (`param10` after `param9`). Empty arguments (`param1=""`) are kept.
-- `terminal=true|false` is recorded as a **preference** (`CommandAction.RunInTerminal`, `null` when not given). Nothing is launched. SwiftBar and xbar open a terminal when `terminal` is omitted. The Phase 4 engine executes no action; whether TrayWisp will honour terminals for actions is decided with output-driven actions (Phase 7).
+- `terminal=true|false` is recorded as a **preference** (`CommandAction.RunInTerminal`, `null` when not given). Nothing is launched. SwiftBar and xbar open a terminal when `terminal` is omitted. The parser launches nothing. The Phase 7 tray does not support `terminal=true`: such an entry is shown disabled and nothing is started; `terminal=false` and an omitted `terminal` run the program in the background, without a window (see [output-actions.md](output-actions.md#command-actions)).
 - `paramN` or `terminal` without `shell`/`bash` is an orphan (`TW444`). The line's whole action is suppressed, including `refresh`.
 
 ### URLs
@@ -433,7 +433,7 @@ Plugins that rely on another tool's exact behaviour in these areas may behave di
 ## Security
 
 - **Output is untrusted data.** Even an approved plugin may print text it fetched from elsewhere. The parser treats every byte as data. It never evaluates, expands or executes anything, never accesses the file system, network, clock or environment, and never resolves executables or fetches URLs.
-- **Actions are requests.** Every action must pass the Phase 3 trust check and the Phase 4 execution safeguards when it is activated. A `CommandAction` names an executable and an argument list for a direct launch. It is never a shell command line. If a plugin names a shell (for example `shell=cmd.exe param1=/c ...`), that shell interprets its arguments, within the plugin's own trust (see [security.md](security.md#output-driven-actions)).
+- **Actions are requests.** Every action must pass the Phase 3 trust check and the Phase 4 execution safeguards when it is activated. A `CommandAction` names an executable and an argument list for a direct launch. It is never a shell command line. If a plugin names a shell (for example `shell=cmd.exe param1=/c ...`), that shell interprets its arguments, within the plugin's own trust (see [security.md](security.md#output-driven-actions-implemented) and [output-actions.md](output-actions.md)).
 - **Fail closed.** Malformed, duplicated, conflicting, unknown or unsupported behavioural parameters suppress the action instead of guessing. An invalid `disabled` value disables. Over-limit, truncated and streaming output exposes nothing.
 - **Spoofing.** Control characters, line separators and directional formatting characters are removed from display text. Action values containing them are rejected. Labels made only of invisible characters are dropped (best effort, see [Empty labels](#empty-labels)). Homoglyphs, zero-width characters inside visible text and lookalike URLs (for example `examp1e.com`) are **not** detected. Future interfaces should show the exact URL or executable and arguments behind an action.
 - **Diagnostics** never contain labels or values, so they can be logged without echoing plugin output, including secrets that a plugin passes as arguments.

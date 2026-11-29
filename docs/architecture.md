@@ -1,6 +1,6 @@
 # Architecture
 
-This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 6, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface and the bounded run history are implemented. The CLI runs one plugin per invocation through the engine; no long-lived host uses the scheduler yet, and nothing displays plugin output in the tray or a status bar.
+This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 7, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host and output-driven actions are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area. Nothing displays persistent text (the status bar is planned).
 
 ## Projects
 
@@ -9,10 +9,11 @@ This document covers how TrayWisp is structured and the rules that hold it toget
 | `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text output parsing, trust models and policy, execution statuses, diagnostics and output decoding (implemented). No file system, process, network, clock or environment access. |
 | `TrayWisp.Runtime` | `net10.0` | Class library | Plugin discovery, plugin trust and the approval store, the execution engine, scheduling and hot reload, the run history and read-only host checks (implemented). |
 | `TrayWisp.Cli` | `net10.0` | `traywisp.exe` | Command-line interface (implemented): `list`, `inspect`, `approve`, `revoke`, `status`, `run`, `validate-output`, `doctor`, `logs`, help and version. See [cli.md](cli.md). |
-| `TrayWisp.Desktop` | `net10.0-windows` (WPF) | `TrayWisp.Desktop.exe` | Desktop host. Implemented: an informational window. Planned: system tray, plugin management interface, customizable status bar. |
+| `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)). Planned: plugin management interface, customizable status bar. |
 | `TrayWisp.Core.Tests` | `net10.0` | xUnit v3 test app | Tests for Core. |
 | `TrayWisp.Runtime.Tests` | `net10.0` | xUnit v3 test app | Tests for Runtime. |
 | `TrayWisp.Cli.Tests` | `net10.0` | xUnit v3 test app | Tests for the CLI: in-process through its internals, and process-level with the built `traywisp.exe`, which is copied next to the tests. References the CLI, Runtime and the test helper. |
+| `TrayWisp.Desktop.Tests` | `net10.0-windows` | xUnit v3 test app | Tests for the tray host: presentation, lifecycle and actions with a fake notification area and the scheduler's fakes (linked from `TrayWisp.Runtime.Tests`), and the Windows Forms adapter on an STA thread with hidden icons. References Desktop and Runtime. |
 | `TrayWisp.TestHelper` | `net10.0` | Console app | A controlled stand-in interpreter that the execution tests configure explicitly. Test-only, referenced only by `TrayWisp.Runtime.Tests` and `TrayWisp.Cli.Tests`, never shipped. |
 
 `TrayWisp.Core` and `TrayWisp.Runtime` are platform-independent so that most logic, including protocol parsing, scheduling decisions and output bounding, can be unit-tested without a Windows desktop session. Anything that needs WPF or the Windows shell belongs in `TrayWisp.Desktop`.
@@ -39,7 +40,9 @@ Enforcement:
 4. **Execution and scheduling boundaries.** `SchedulerApiTests` checks that `TrayWisp.Runtime.Scheduling` exports only the documented types, that the scheduler is built only from an execution service and a root (no public seam, delegate or trust service parameter), that snapshot types cannot be created or changed outside Runtime, and that publishable output is reachable only through `ScheduledPlugin.Output`. `ExecutionApiTests` checks that `TrayWisp.Runtime.Execution` exports only the documented types, that `RunAsync` is the only public way to run a plugin, that no public Runtime member exposes a `Process`, `ProcessStartInfo` or handle, that result types have no public constructors, and that the authorization lease is internal.
 5. **Diagnostics boundary.** `HostDiagnosticsTests` checks that `TrayWisp.Runtime.Diagnostics` exports only the documented types, that its result types cannot be created or changed outside Runtime, and that no member takes a delegate.
 
-The CLI tests use `InternalsVisibleTo` on Runtime (for the engine's internal test hooks) and on the CLI; no production assembly sees another's internals.
+6. **Desktop boundary.** `DependencyRulesTests` in `TrayWisp.Desktop.Tests` checks that Desktop references only Core and Runtime, that neither Core nor Runtime references WPF, Windows Forms or Desktop, and that Desktop exports only its WPF application type.
+
+The CLI and Desktop tests use `InternalsVisibleTo` on Runtime (for the engine's and the scheduler's internal test seams) and on their own project; no production assembly sees another's internals.
 
 If the CLI later needs to talk to a running desktop instance, the CLI will not reference the desktop project. Any such interaction would go through a protocol defined in Core and implemented by both sides (not designed yet).
 
@@ -134,7 +137,7 @@ Design choices:
 - The execution engine (Phase 4) caps captured stdout bytes and decodes them. The parser only sees decoded text and applies its own character-based limits. The parser cannot detect a cut, because a cut value can still be valid (`param1=document.txt` cut to `param1=doc`), and it never infers truncation from a missing final line feed. The engine therefore passes `isTruncated: true` whenever capture was incomplete (byte limit, timeout, cancellation, read failure), and never passes incomplete stdout as complete input.
 - Invisible-label detection (white space, format characters, default-ignorable code points, U+2800) is best effort. It cannot guarantee that every font renders every accepted label visibly.
 - A successful parse is not authorization. It never permits running a command, opening a URL or refreshing a plugin.
-- Executing actions is out of scope. Phase 7 must route every action through the trust check (with the producing run's approval identity) and the execution safeguards.
+- The parser executes no action. Since Phase 7, the tray host carries out actions only through the scheduler's action contract, with the producing output's approval identity and the execution safeguards (see [output-actions.md](output-actions.md)).
 
 ## Plugin trust and approval (implemented)
 
@@ -258,6 +261,38 @@ Design choices:
 - The CLI takes its streams, `%LOCALAPPDATA%` and service factories from an internal `CliEnvironment`, so the tests run commands in-process without global console state; the only execution seam is a factory for `PluginExecutionService`, which authorizes every run itself.
 - No new packages: the parser and the JSON output use only the standard library.
 
+## Desktop tray host and output actions (implemented)
+
+Specified in [desktop-tray.md](desktop-tray.md) and [output-actions.md](output-actions.md). In short:
+
+```text
+TrayWisp.Desktop.exe: App (WPF, OnExplicitShutdown) → DesktopApplication
+  ├─ DesktopOptions (exact arguments, PluginRoot / configured-interpreter syntax) → SingleInstanceLock (UI thread)
+  ├─ HostConfiguration (thread pool): overlap check, PluginRootValidation, StorageLocation
+  │    → one PluginTrustService → one PluginExecutionService → one PluginScheduler
+  └─ TrayHost (UI thread)
+       ├─ SnapshotObserver: WaitForChangeAsync → latest snapshot → ≤ 1 queued dispatcher delivery
+       ├─ TrayPresenter (pure): icons (≤ 64 + host), tooltips, menus, windows, confirmations; DisplayText policy
+       ├─ ITrayShell → WinFormsTrayShell: NotifyIcon + ContextMenuStrip (lazy MenuBuilder), IconFactory
+       ├─ ActionCoordinator: one action at a time → IHostUi confirmation → scheduler action API (→ IUrlLauncher, on its worker)
+       └─ IHostUi → WpfHostUi: Confirmations (one window), InformationWindows (one window per kind, reused)
+Runtime.Scheduling: OutputActionBinding, CheckActionBinding, RequestActionRefreshAsync, HandOffUrlActionAsync,
+  RunCommandActionAsync (reservation as an attempt → PluginExecutionService.RunCommandActionAsync (internal):
+  executable validation (InterpreterResolver rules) → CheckTrustForExecution(expected) → PluginProcessRun)
+```
+
+Runtime types added: `OutputActionBinding`, `OutputActionBindingStatus`, `UrlActionResult`, `UrlActionStatus`, `UrlHandoff`, `ValidatedUrl`, `CommandActionResult`, `CommandActionStatus` and `OutputActionPolicy` in `TrayWisp.Runtime.Scheduling`; `ScheduledPlugin.ActionRunning`; `RefreshRequestStatus.Stale`, `TrustDenied` and `Cancelled` in Core. Internal: the scheduler's `AttemptKind`, the action refresh's expected approval, `SchedulerOperations.RunCommandActionAsync`, `PluginExecutionService.RunCommandActionAsync`, `CommandActionOutcome`, `InterpreterResolver.TryValidateExecutable` and `InterpreterCommand.PrepareAction`.
+
+Design choices:
+
+- **Scheduler-integrated actions.** Checking a binding and acting on it happen under the scheduler's lock in one step (refresh enqueue, command reservation), so no avoidable stale-state window separates them; the trust check, validation and process work run outside it. A command action is an attempt of its own kind: it holds a slot and the plugin identity, is cancelled by every invalidation and by shutdown, and uses the cleanup registry, so the existing concurrency, no-overlap and cleanup guarantees cover it without a second lane.
+- **Authorization and handoff in one operation.** A URL's final check and its handoff run on one background thread inside `HandOffUrlActionAsync`; no authorization leaves the scheduler to be used later. It is the one place where the scheduler calls host code, never under its lock.
+- **Bounded, cancellation-first shutdown.** Cancellation is signalled before any native teardown; native steps are independent of each other; work the scheduler does not own (a URL handoff) has the host's own deadline and is reported, not awaited forever.
+- **One supervision engine.** Programs run through the engine's `PluginProcessRun`, which still requires an approved lease: the launch-time check of the producing plugin with the bound approval. No public member takes an executable, arguments or start information.
+- **Framework tray.** `NotifyIcon` owns the message window and Explorer-restart re-registration; TrayWisp's adapter is small and behind an interface, so orchestration is tested without Explorer.
+- **No second scheduler, watcher, timer or trust cache in Desktop**, and no snapshot data used as authorization.
+- No new packages: Windows Forms and WPF are in the Windows Desktop shared framework; two `user32` functions (`DestroyIcon`, `RegisterWindowMessageW`) are `LibraryImport`s, which is why Desktop sets `AllowUnsafeBlocks`.
+
 ## Planned component responsibilities
 
 Nothing in this section is implemented. It records the intended direction so that early decisions stay consistent with it. Phase numbers refer to [roadmap.md](roadmap.md).
@@ -267,15 +302,13 @@ Nothing in this section is implemented. It records the intended direction so tha
 - Pure functions only. No file system, process or clock access, so behaviour is fully unit-testable.
 
 **Runtime**
-- Calling the trust check, with the producing run's approval identity, before every output-driven action (Phase 7).
 - Recording scheduled runs in the run history, when a long-lived host uses the scheduler (the CLI records its runs since Phase 6; the scheduler keeps its run summaries in memory only).
 
 **Desktop**
-- Notification area (system tray) icons with menus rendered from the Core menu model, plus output-driven actions (Phase 7).
 - Plugin management interface: approval, enable/disable, manual runs, diagnostics (Phase 8).
 - Customizable status bar for persistent text widgets (Phase 9, see the next section).
 
-The CLI launches plugins only through `PluginExecutionService`, and the desktop host will too (scheduled and manual refreshes through `PluginScheduler`, which uses it), so no execution path, whether scheduled, manual, CLI or an output-driven action, can bypass the trust check. The [security model](security.md) describes the checks and their limits.
+The CLI launches plugins only through `PluginExecutionService`, and so does the desktop host (scheduled, manual and action refreshes through `PluginScheduler`, which uses it; command actions through the engine's internal action entry point under a launch-time check), so no execution path, whether scheduled, manual, CLI or an output-driven action, can bypass the trust check. The [security model](security.md) describes the checks and their limits.
 
 ## Platform constraint: the Windows notification area
 
@@ -291,7 +324,7 @@ Other constraints:
 - On Windows 11, new tray icons go into the overflow flyout by default. Only the user can choose to show an icon on the taskbar, and there is no supported API for an app to do it.
 - Taskbar desk bands, the old way to put custom content in the taskbar, are not supported on Windows 11.
 
-So persistent text widgets need a **separate display surface**. TrayWisp plans an optional, customizable status bar for this (Phase 9). Whether it registers as an application desktop toolbar ("app bar") or floats as a top-most window is undecided. In the tray, TrayWisp will offer an icon, a tooltip and a menu, not persistent text.
+So persistent text widgets need a **separate display surface**. TrayWisp plans an optional, customizable status bar for this (Phase 9). Whether it registers as an application desktop toolbar ("app bar") or floats as a top-most window is undecided. In the tray, TrayWisp offers an icon, a tooltip and a menu, not persistent text (implemented in Phase 7).
 
 ## Open design questions
 

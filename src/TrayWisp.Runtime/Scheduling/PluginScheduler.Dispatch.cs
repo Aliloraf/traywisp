@@ -101,6 +101,15 @@ public sealed partial class PluginScheduler
         List<(PluginEntry Entry, long ReadySince)>? ready = null;
         foreach (PluginEntry entry in _plugins.Values)
         {
+            if (entry.ManualPending && entry.ManualExpectedApproval is { } expected && expected != entry.Approval)
+            {
+                // A refresh requested by an output action runs only under the approval its output was published under.
+                // Supersede already drops it on every invalidation; this keeps the rule independent of that.
+                entry.ManualPending = false;
+                entry.ManualExpectedApproval = null;
+                MarkChanged(entry);
+            }
+
             if (!_executionHalted && IsReady(entry, now, out long readySince))
             {
                 (ready ??= []).Add((entry, readySince));
@@ -167,6 +176,7 @@ public sealed partial class PluginScheduler
         RefreshTrigger trigger = entry.ManualPending ? RefreshTrigger.Manual : RefreshTrigger.Automatic;
         var attempt = new Attempt(++_attemptSequence, entry, entry.Revision, entry.Approval!, trigger, now, _time.GetUtcNow());
         entry.ManualPending = false;
+        entry.ManualExpectedApproval = null;
         entry.Queued = false;
         entry.DueTimestamp = null;
         entry.DueUtc = null;
@@ -542,10 +552,11 @@ public sealed partial class PluginScheduler
         }
 
         _blocks.Add(attempt.PluginId, new PluginCleanupBlock(attempt.PluginId, attempt.Id, utc));
+        string what = attempt.Kind == AttemptKind.CommandAction ? "output action" : "run";
         AddDiagnostic(new SchedulerDiagnostic(
             PluginDiagnosticSeverity.Error,
             SchedulerDiagnosticCode.CleanupIncomplete,
-            $"The process cleanup of run {attempt.Id.ToString(CultureInfo.InvariantCulture)} of {Describe(attempt.PluginId)} could not be confirmed; processes may still be running. "
+            $"The process cleanup of {what} {attempt.Id.ToString(CultureInfo.InvariantCulture)} of {Describe(attempt.PluginId)} could not be confirmed; processes may still be running. "
             + "This scheduler never launches the plugin again and keeps one execution slot reserved. Verify and end those processes yourself; restarting TrayWisp does not prove they ended.",
             attempt.PluginId));
         if (_plugins.TryGetValue(attempt.PluginId, out PluginEntry? entry))
@@ -649,6 +660,13 @@ public sealed partial class PluginScheduler
     private void Supersede(PluginEntry entry)
     {
         entry.Revision++;
+        if (entry.ManualExpectedApproval is not null)
+        {
+            // A refresh requested by an output action never survives an invalidation of the output it was bound to.
+            entry.ManualPending = false;
+            entry.ManualExpectedApproval = null;
+        }
+
         if (_active.TryGetValue(entry.Id, out Attempt? attempt) && ReferenceEquals(attempt.Entry, entry))
         {
             RequestCancel(attempt);

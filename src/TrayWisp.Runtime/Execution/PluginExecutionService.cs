@@ -25,7 +25,7 @@ namespace TrayWisp.Runtime.Execution;
 /// <para>Instances are thread-safe; concurrent runs are independent. Global concurrency limits and the prevention of
 /// overlapping runs of one plugin are the scheduler's responsibility.</para>
 /// </remarks>
-public sealed class PluginExecutionService
+public sealed partial class PluginExecutionService
 {
     /// <summary>Most bytes of standard output kept: 1 MiB. Output beyond it fails the run with <see cref="PluginExecutionStatus.OutputLimitExceeded"/>.</summary>
     public const int MaxStandardOutputBytes = 1024 * 1024;

@@ -83,9 +83,12 @@ internal static class InterpreterCommand
     // Prepares a direct launch, before authorization: no shell, redirected standard streams, no window and the
     // filtered environment. The script path, arguments and working directory are added by SetScript only after the
     // trust check, from its validated path.
-    public static ProcessStartInfo Prepare(PluginInterpreter interpreter, IReadOnlyDictionary<string, string>? baseEnvironment)
+    public static ProcessStartInfo Prepare(PluginInterpreter interpreter, IReadOnlyDictionary<string, string>? baseEnvironment) =>
+        PrepareDirect(interpreter.Path, baseEnvironment);
+
+    private static ProcessStartInfo PrepareDirect(string executablePath, IReadOnlyDictionary<string, string>? baseEnvironment)
     {
-        var startInfo = new ProcessStartInfo(interpreter.Path)
+        var startInfo = new ProcessStartInfo(executablePath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -110,6 +113,22 @@ internal static class InterpreterCommand
             environment.Remove(name);
         }
 
+        return startInfo;
+    }
+
+    // Prepares the direct launch of an output action's program, after its executable was validated: the validated path, the
+    // action's arguments as separate entries in order (empty arguments kept; nothing joined, quoted by TrayWisp or
+    // expanded), the given working directory, no shell, redirected standard streams, no window, and the same filtered
+    // environment as plugin runs.
+    public static ProcessStartInfo PrepareAction(string executablePath, IEnumerable<string> arguments, string workingDirectory, IReadOnlyDictionary<string, string>? baseEnvironment)
+    {
+        ProcessStartInfo startInfo = PrepareDirect(executablePath, baseEnvironment);
+        foreach (string argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        startInfo.WorkingDirectory = workingDirectory;
         return startInfo;
     }
 

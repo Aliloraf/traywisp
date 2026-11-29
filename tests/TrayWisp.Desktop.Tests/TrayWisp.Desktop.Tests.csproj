@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <!-- WPF projects leave System.IO out of the implicit usings; the shared test helpers need it. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The desktop host (in-process, through its internals) and the scheduler's deterministic fakes, shared with the
+         Runtime tests as linked files so both projects test against the same models of discovery, trust and execution. -->
+    <ProjectReference Include="..\..\src\TrayWisp.Desktop\TrayWisp.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\TrayWisp.Runtime\TrayWisp.Runtime.csproj" />
+    <Compile Include="..\TrayWisp.Runtime.Tests\Scheduling\FakeSchedulerOperations.cs" Link="Shared\FakeSchedulerOperations.cs" />
+    <Compile Include="..\TrayWisp.Runtime.Tests\Scheduling\ManualTimeProvider.cs" Link="Shared\ManualTimeProvider.cs" />
+    <Compile Include="..\TrayWisp.Runtime.Tests\Scheduling\SchedulerHarness.cs" Link="Shared\SchedulerHarness.cs" />
+    <Compile Include="..\TrayWisp.Runtime.Tests\Plugins\TemporaryDirectory.cs" Link="Shared\TemporaryDirectory.cs" />
+  </ItemGroup>
+
+</Project>

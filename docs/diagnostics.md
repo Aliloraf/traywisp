@@ -2,7 +2,7 @@
 
 This document specifies TrayWisp's bounded, local run history and the read-only host checks that `traywisp doctor` uses: what is stored, the file format, its bounds, locking and replacement, corruption handling, privacy and the Runtime API.
 
-**Status (Phase 6).** Everything in this document is **implemented and tested** in `TrayWisp.Runtime/Diagnostics`, except where a section says *planned*. The CLI (`traywisp run`, `traywisp logs`, `traywisp doctor`; see [cli.md](cli.md)) is its only user. The Phase 5 scheduler does not record its runs yet; a future long-lived host can use the same service.
+**Status (Phase 6).** Everything in this document is **implemented and tested** in `TrayWisp.Runtime/Diagnostics`, except where a section says *planned*. The CLI (`traywisp run`, `traywisp logs`, `traywisp doctor`; see [cli.md](cli.md)) is its only user. The Phase 5 scheduler does not record its runs, and the Phase 7 tray host does not write the history either (its host diagnostics `TW900`–`TW999` stay in memory, see [desktop-tray.md](desktop-tray.md#diagnostics)); a later host can use the same service.
 
 The history is for local troubleshooting of recent runs. It is not analytics or telemetry: **nothing is ever sent anywhere**, and TrayWisp has no network code for it.
 

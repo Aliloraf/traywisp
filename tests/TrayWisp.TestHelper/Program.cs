@@ -15,6 +15,7 @@ using System.Text.Json;
 //   err-fill <count>           writes count bytes of 'e' to standard error
 //   both-fill <count>          writes count bytes to each stream, alternating in small chunks
 //   report <name>|<name>...    writes one JSON line: arguments, working directory, standard input bytes, variables
+//   report-to <path>|<name>... writes the same JSON line to a file instead (standard output may be discarded)
 //   sleep <ms>                 sleeps
 //   write-file <path>|<text>   creates a file (a marker that the script ran)
 //   wait-file <path>|<ms>      waits until a file exists, then continues (exit 98 if it never appears)
@@ -88,6 +89,9 @@ foreach (string rawLine in File.ReadAllLines(args[^1], Encoding.UTF8))
             break;
         case "report":
             Write(stdout, Report(args, rest.Length == 0 ? [] : parts));
+            break;
+        case "report-to":
+            File.WriteAllBytes(parts[0], Report(args, parts.Length > 1 ? parts[1..] : []));
             break;
         case "sleep":
             Thread.Sleep(int.Parse(rest, CultureInfo.InvariantCulture));

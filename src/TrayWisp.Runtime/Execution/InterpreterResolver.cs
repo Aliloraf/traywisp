@@ -118,6 +118,30 @@ internal sealed class InterpreterResolver(
         return resolution;
     }
 
+    // Validates the explicitly named executable of an output action exactly as a configured interpreter is validated, without
+    // running it: syntax was checked by ConfiguredExecutable; then the drive type, the directory chain (held while the
+    // candidate is examined), the short-name check, and the candidate (regular local file, no link or app execution alias,
+    // final path, portable executable header). A directory inside the plugin root is refused. Returns the final path.
+    public bool TryValidateExecutable(ConfiguredExecutable executable, [NotNullWhen(true)] out string? finalPath, out string? problem)
+    {
+        finalPath = null;
+        bool notFound;
+        using (SafeFileHandle? directory = TryOpenDirectory(executable.Directory, out problem, out notFound))
+        {
+            if (directory is not null)
+            {
+                TryValidateCandidate(executable.Directory, executable.FileName, out finalPath, out problem, out notFound);
+            }
+        }
+
+        if (finalPath is null && notFound)
+        {
+            problem = "it does not exist";
+        }
+
+        return finalPath is not null;
+    }
+
     private InterpreterResolution ResolveConfigured(PluginLanguage language, ConfiguredExecutable configured, out PluginInterpreter? interpreter)
     {
         interpreter = null;
@@ -316,7 +340,7 @@ internal sealed class InterpreterResolver(
         notFound = false;
         if (pluginRoot is not null && pluginRoot.Contains(directory))
         {
-            problem = "it is inside the plugin root, and plugins must not provide their own interpreter";
+            problem = "it is inside the plugin root, and plugins must not provide their own interpreter or programs";
             return null;
         }
 

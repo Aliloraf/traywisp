@@ -2,7 +2,7 @@
 
 This document specifies how TrayWisp keeps the plugins of one plugin root discovered, trust-checked and refreshed: initial discovery, interval and manual refreshes, file system watching, reconciliation, cancellation after relevant changes, the concurrency limit, publication of output, incomplete-cleanup protection and shutdown.
 
-**Status (Phase 5).** Everything in this document is **implemented and tested** as a library in `TrayWisp.Runtime/Scheduling` and `TrayWisp.Core/Scheduling`, except where a section says *planned*. **No host uses the scheduler yet**: the Phase 6 command line runs one plugin per invocation without it (see [cli.md](cli.md#cli-runs-and-the-scheduler)), the desktop application is unchanged, and there is no tray icon or status bar. Phases 7 to 9 will consume it as described in [Requirements for future consumers](#requirements-for-future-cli-and-ui-consumers).
+**Status (Phase 5).** Everything in this document is **implemented and tested** as a library in `TrayWisp.Runtime/Scheduling` and `TrayWisp.Core/Scheduling`, except where a section says *planned*. Since Phase 7 the desktop tray host uses one scheduler for its lifetime ([desktop-tray.md](desktop-tray.md)), and the scheduler offers the output action contract described in [Output actions](#output-actions) and [output-actions.md](output-actions.md). The Phase 6 command line still runs one plugin per invocation without it (see [cli.md](cli.md#cli-runs-and-the-scheduler)). Host obligations are listed in [Requirements for CLI and UI consumers](#requirements-for-cli-and-ui-consumers).
 
 **Approval is consent, not sandboxing.** The scheduler only decides *when* the execution engine is asked to run an approved plugin. A plugin that runs has every right of your Windows account. See [security.md](security.md#trust-model).
 
@@ -312,7 +312,7 @@ Failures cannot lose state:
 - A failed pass finalization still ends the pass, so it is not reported as in progress forever.
 - Every run and pass task is observed: a fault raised after its own handling (for example by the handler of a failed completion) still faults the scheduler.
 
-`OutOfMemoryException` is not caught. Consumers are never called back, so they cannot fault the scheduler.
+`OutOfMemoryException` is not caught. The only consumer code the scheduler calls is the URL handoff passed to `HandOffUrlActionAsync`, in that caller's own operation: its exceptions propagate to that caller and cannot fault the scheduler.
 
 ## Limits and defaults
 
@@ -363,13 +363,24 @@ Scheduler diagnostics (`SchedulerDiagnostic`) have their own range. Discovery (`
 | TW750 | TrustCheckFailed | Warning | a scheduler trust check failed with an I/O error |
 | TW799 | DiagnosticLimitReached | Info | older scheduler diagnostics were dropped |
 
-## Requirements for future CLI and UI consumers
+## Output actions
 
-*Planned obligations for Phases 7 to 9.* The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
+Implemented in Phase 7 (`PluginScheduler.Actions.cs`; specified in [output-actions.md](output-actions.md)). The scheduler is the authority for whether an action's provenance is still current, because only it knows, under its lock, whether a plugin's published output is still the one an action came from:
+
+- `CheckActionBinding(binding)` compares, under the lock, the plugin's tracked entry, cleanup block, eligibility, lifecycle revision, approval and current published output object with the binding. It is per plugin: other plugins' changes never affect it.
+- `RequestActionRefreshAsync(binding, token)` checks the binding, makes `CheckApproval(binding.Approval)` on a pool thread outside the lock, and then checks the binding and the token again and enqueues in one locked step; a denial (`RefreshRequestStatus.TrustDenied`) enqueues nothing and invalidates the entry (as `NotifyTrustChanged` would) when it is still the same internal entry as at the first check and its revision is still the bound one (revisions are counted per entry, from zero); when another lifecycle holds exactly the denied approval, it only requests a fresh check. The pending manual refresh carries the publication's approval (internal `PluginEntry.ManualExpectedApproval`): `Supersede`, which every invalidation calls, drops it, and the dispatcher drops it if the entry's approval differs; the attempt's expected approval is that approval, so the launch-time check enforces it too. A host `RequestRefresh` merged with it removes the binding (host semantics). `RefreshRequestStatus.Stale` reports a binding that is no longer current.
+- `HandOffUrlActionAsync(binding, handoff, token)` makes the same two binding checks around the same trust check, and then, immediately and on the same pool thread, calls the host's handoff with no lock held. It occupies no slot and is not part of the scheduler's outstanding work: the host bounds its own wait.
+- `RunCommandActionAsync(binding, timeout, token)` registers the caller's token before it reserves anything (and outside the lock), then checks the token and the binding and reserves an attempt of kind `CommandAction` in one locked step: it fails as `Busy` when the plugin has an attempt or no slot is free (`MaxConcurrency` minus active attempts minus cleanup incidents). The attempt is registered in the same active set as runs, so dispatch, fairness, `IsReady`, cancellation on invalidation, `StopAsync`, `RetiredRuns`, faults and the cleanup registry treat it exactly like a run; `ScheduledPlugin.ActionRunning` marks it and the plugin's activity is `Running`. Its completion records an unresolved cleanup first (blocking the plugin and keeping the slot), invalidates the entry after a launch-time trust denial, and requests the follow-up refresh atomically, only after `Succeeded`. It does not change the plugin's last run, backoff or schedule.
+
+Nothing of this runs consumer code (cancellation callbacks, the URL handoff), file system, trust store or process work under the lock. A successful program's follow-up refresh is checked with `CheckApproval` by the action's worker, with the attempt's token, before the completion; a denial there is applied in the same way, to the entry the action was reserved for.
+
+## Requirements for CLI and UI consumers
+
+The tray host (Phase 7) meets these; the management interface and status bar (Phases 8 and 9) must too. The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
 
 - Create one `PluginTrustService`, one `PluginExecutionService` on it and one `PluginScheduler` per root, for the host's lifetime. Never run a second scheduler for the same root.
 - Read `Snapshot`, wait with `WaitForChangeAsync(snapshot.Revision, token)`, and redraw from the newest snapshot; never cache output across revisions or treat it, or `ObservedTrustStatus`, as authorization.
-- Before activating an output action, call `trust.CheckTrust(output.Approval)` and act only on `Approved`.
+- Activate output actions only through the [action contract](#output-actions), with a binding created from the snapshot whose output the user saw; never from raw output, labels or cached data.
 - Call `NotifyTrustChanged` after every approval or revocation made through the shared trust service.
 - Show `CleanupBlocked`, `CleanupBlocks`, `ExecutionHalted` and `Faulted` prominently: processes may still run, and only an operator can verify them.
 - Show `Uncertain` as distinct from removed, and diagnostics escaped, as untrusted text.
@@ -378,7 +389,7 @@ Scheduler diagnostics (`SchedulerDiagnostic`) have their own range. Discovery (`
 
 ## Remaining limitations
 
-- No host uses the scheduler yet; the CLI runs single plugins without it, and the desktop application is unchanged.
+- The CLI runs single plugins without the scheduler; only the tray host uses it, and the two are not coordinated (no IPC).
 - Enabled state and cleanup incidents are in memory only and per instance; there is no persistent settings subsystem. A plugin removed by a complete scan and reappearing is enabled again.
 - Detection of external trust store changes and missed notifications is periodic (see [Detection latency](#detection-latency)).
 - A transient `PluginUnavailable` observation (for example a file briefly locked by another program during a periodic check) withdraws output and cancels a run; the plugin runs again once a later check approves it.
