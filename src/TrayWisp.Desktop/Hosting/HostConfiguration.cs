@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using TrayWisp.Core.Trust;
+using TrayWisp.Desktop.Management;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Runtime.Diagnostics;
 using TrayWisp.Runtime.Execution;
 using TrayWisp.Runtime.Plugins;
+using TrayWisp.Runtime.Preferences;
 using TrayWisp.Runtime.Scheduling;
 using TrayWisp.Runtime.Trust;
 
@@ -15,16 +17,24 @@ namespace TrayWisp.Desktop.Hosting;
 // with the same instance). Built on a thread-pool thread: validation touches the file system.
 internal sealed class HostConfiguration
 {
-    private HostConfiguration(HostState state, PluginScheduler scheduler, ImmutableArray<string> warnings)
+    private HostConfiguration(HostState state, PluginScheduler scheduler, HostManagementServices management, PreferenceReadResult preferences, ImmutableArray<string> warnings)
     {
         State = state;
         Scheduler = scheduler;
+        Management = management;
+        Preferences = preferences;
         Warnings = warnings;
     }
 
     public HostState State { get; }
 
     public PluginScheduler Scheduler { get; }
+
+    // What management uses: the same trust service as the scheduler and the engine, the preference store and the run history.
+    public HostManagementServices Management { get; }
+
+    // The preferences the scheduler was created with. When they could not be read, every plugin is disabled.
+    public PreferenceReadResult Preferences { get; }
 
     // Conditions that do not prevent startup, such as a missing plugin folder (the scheduler keeps retrying).
     public ImmutableArray<string> Warnings { get; }
@@ -54,7 +64,8 @@ internal sealed class HostConfiguration
         PluginRoot data = options.DataDirectory ?? baseDirectory!;
         PluginRoot trust = Child(data, "trust");
         PluginRoot diagnostics = Child(data, "diagnostics");
-        foreach ((string what, PluginRoot directory) in new[] { ("trust store", trust), ("diagnostics", diagnostics) })
+        PluginRoot settings = Child(data, "settings");
+        foreach ((string what, PluginRoot directory) in new[] { ("trust store", trust), ("diagnostics", diagnostics), ("settings", settings) })
         {
             if (root.Overlaps(directory))
             {
@@ -89,6 +100,9 @@ internal sealed class HostConfiguration
 
         string storePath = trust.Value + "\\approvals.json";
         PluginScheduler scheduler;
+        HostManagementServices management;
+        PreferenceReadResult preferences;
+        var preferenceStore = new PluginPreferenceStore(settings.Value);
         try
         {
             var trustService = new PluginTrustService(storePath);
@@ -98,7 +112,12 @@ internal sealed class HostConfiguration
                 PythonPath = options.PythonPath,
                 NodePath = options.NodePath,
             });
-            scheduler = new PluginScheduler(execution, root.Value);
+
+            // Before the scheduler exists: a plugin disabled earlier must not run once before its preference is known. When the
+            // preferences cannot be read, every plugin is disabled (fail closed) until they can.
+            preferences = preferenceStore.Read(root.Value);
+            scheduler = new PluginScheduler(execution, root.Value, new PluginSchedulerOptions { InitialEnablement = preferences.Enablement });
+            management = new HostManagementServices(trustService, preferenceStore, new PluginRunHistory(diagnostics.Value), root.Value);
         }
         catch (ArgumentException)
         {
@@ -106,8 +125,12 @@ internal sealed class HostConfiguration
             return null;
         }
 
-        var state = new HostState(Version, root.Value, options.Root is null, data.Value, options.DataDirectory is null, storePath, diagnostics.Value);
-        return new HostConfiguration(state, scheduler, warnings.ToImmutable());
+        var state = new HostState(Version, root.Value, options.Root is null, data.Value, options.DataDirectory is null, storePath, diagnostics.Value)
+        {
+            SettingsDirectory = settings.Value,
+            PreferencesPath = preferenceStore.FilePath,
+        };
+        return new HostConfiguration(state, scheduler, management, preferences, warnings.ToImmutable());
     }
 
     private static PluginRoot Child(PluginRoot parent, string name) =>

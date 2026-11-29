@@ -200,6 +200,18 @@ public enum PluginCommandStatus
 
     /// <summary>The scheduler does not track a plugin with this identity.</summary>
     UnknownPlugin,
+
+    /// <summary>
+    /// The plugin could not be recorded as disabled because the host's preferences are full
+    /// (<see cref="PluginEnablement.MaxExceptions"/>), so every plugin was disabled, tracked or not.
+    /// </summary>
+    AllDisabled,
+
+    /// <summary>
+    /// The plugin could not be recorded as enabled because the host's preferences are full
+    /// (<see cref="PluginEnablement.MaxExceptions"/>). Nothing changed: it stays disabled.
+    /// </summary>
+    EnableRefused,
 }
 
 /// <summary>What the scheduler did with a completed run.</summary>

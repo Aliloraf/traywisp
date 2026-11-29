@@ -11,8 +11,8 @@ This roadmap is **tentative**. Scope and order beyond the current phase may chan
 | 4 | Script execution engine | **Complete** |
 | 5 | Scheduling and hot reload | **Complete** |
 | 6 | CLI and plugin diagnostics | **Complete** |
-| 7 | Native Windows system tray | **Implemented** (awaiting review) |
-| 8 | Plugin management interface | Planned |
+| 7 | Native Windows system tray | **Complete** |
+| 8 | Plugin management interface | **Implemented** (awaiting review) |
 | 9 | Customizable status bar | Planned |
 | 10 | Extended plugin protocol and ecosystem | Planned |
 | 11 | Performance, security audit, packaging and release | Planned |
@@ -123,7 +123,7 @@ Specified in [cli.md](cli.md) and [diagnostics.md](diagnostics.md).
 
 Not in Phase 6: an interactive shell, watch mode, a daemon, IPC with a desktop host, a tray, a persistent scheduler, persistent settings, a clear-history command, execution of output actions, automatic approval, telemetry.
 
-## Phase 7: Native Windows system tray (implemented)
+## Phase 7: Native Windows system tray (complete)
 
 Specified in [desktop-tray.md](desktop-tray.md) and [output-actions.md](output-actions.md).
 
@@ -141,9 +141,20 @@ Specified in [desktop-tray.md](desktop-tray.md) and [output-actions.md](output-a
 
 Not in Phase 7: approval or revocation in the UI, persistent enable/disable, plugin installation, a management dashboard, title rotation, colour and font rendering, `terminal=true`, bare command names and `PATH` lookup for actions, autostart, IPC with the CLI, a status bar, run-history writing by the tray, manual GUI verification.
 
-## Phase 8: Plugin management interface
+## Phase 8: Plugin management interface (implemented)
 
-- A desktop UI for plugin status, approval and revocation, enable/disable, manual runs and diagnostics.
+Specified in [plugin-management.md](plugin-management.md).
+
+- Desktop: one management window (WPF, XAML resources, data binding, testable view models, no new package), opened from the TrayWisp menu or a plugin's menu: summary, search, overlapping filters, deterministic sorting, virtualized list, details, source review, diagnostics, CLI history and file instructions; light, dark and high-contrast palettes; keyboard access and accessible names. The selection is an identity. One changing and one read-only operation at a time, bound to the identity (and review) that started them; separate, single confirmations; at most six windows in total; shutdown integrated into the host's.
+- Core: `PluginSourceText` (strict decoding limited to the encodings the interpreter reads, unambiguous visible marks for hidden, reordering and unusual characters, display limits) and `PluginEnablement`.
+- Runtime: `PluginTrustService.ReviewSource`, whose source and fingerprint come from the same reads of the same validated handle (1 MiB, never in part); graphical approval passes exactly the reviewed fingerprint to the unchanged `Approve`; revocation through the unchanged `Revoke`; the scheduler is notified and makes its own check.
+- Runtime: `PluginPreferenceStore` (`settings\plugins.json`: disabled plugins per plugin folder, strict, versioned, bounded, locked, atomically replaced, never repaired) and `PluginSchedulerOptions.InitialEnablement` with `PluginScheduler.ApplyEnablement`, so that a disabled plugin is never due or eligible, at startup or when it reappears; unknown preferences disable everything.
+- Diagnostics `TW524`–`TW526`, `TW830`–`TW839`, `TW931`–`TW936`, `TW984`, `TW991`–`TW998`.
+- Tests in Core, Runtime and Desktop, including the real window laid out without being shown.
+
+**Deferred deliberately:** importing and removing plugin files. TrayWisp still never writes to the plugin folder; the window explains the manual workflow (see [plugin-management.md](plugin-management.md#plugin-files)).
+
+Not in Phase 8: a persistent history of scheduled runs, bulk approval, a plugin editor, downloads or updates, a settings dialog, theming options, status bar, autostart, IPC, manual GUI verification.
 
 ## Phase 9: Customizable status bar
 

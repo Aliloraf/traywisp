@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using TrayWisp.Core.Output;
 using TrayWisp.Core.Plugins;
 using TrayWisp.Core.Scheduling;
+using TrayWisp.Desktop.Management;
 using TrayWisp.Desktop.Tray;
+using TrayWisp.Runtime.Preferences;
 using TrayWisp.Runtime.Scheduling;
 using TrayWisp.Runtime.Tests.Scheduling;
 using Xunit;
@@ -17,12 +19,13 @@ internal sealed class HostHarness : IAsyncDisposable
 
     // Shutdown bounds use HostTime, which moves only when a test moves it: a bound elapses when a test says so, except a zero
     // one (used with a zero scheduler bound), which has always elapsed.
-    public HostHarness(PluginSchedulerOptions? options = null, SchedulerTestHooks? hooks = null)
+    public HostHarness(PluginSchedulerOptions? options = null, SchedulerTestHooks? hooks = null, PreferenceReadResult? preferences = null)
     {
         Scheduling = new SchedulerHarness(options, hooks);
+        Services = new FakeManagementServices(Scheduling);
         Diagnostics = new HostDiagnostics(TimeProvider.System);
         TimeSpan? bound = options?.ShutdownTimeout == TimeSpan.Zero ? TimeSpan.Zero : null;
-        Host = new TrayHost(Scheduling.Scheduler, Shell, Dispatcher, Ui, Urls, State, Diagnostics, HostTime, bound, bound);
+        Host = new TrayHost(Scheduling.Scheduler, Shell, Dispatcher, Ui, Urls, State, Diagnostics, HostTime, bound, bound, new ManagementSetup(Services, ManagementUi, preferences ?? FakeManagementServices.Loaded()));
     }
 
     public ManualTimeProvider HostTime { get; } = new();
@@ -40,6 +43,14 @@ internal sealed class HostHarness : IAsyncDisposable
     public FakeHostUi Ui { get; } = new();
 
     public FakeUrlLauncher Urls { get; } = new();
+
+    public FakeManagementServices Services { get; }
+
+    public FakeManagementUi ManagementUi { get; } = new();
+
+    public ManagementController Management => Host.Management!;
+
+    public ManagementViewModel View => Management.View ?? throw new Xunit.Sdk.XunitException("The management window is not open.");
 
     public HostDiagnostics Diagnostics { get; }
 
@@ -122,6 +133,31 @@ internal sealed class HostHarness : IAsyncDisposable
         await Task.Yield();
     }
 
+    // Opens the management window, optionally on a plugin.
+    public ManagementViewModel Open(string? id = null)
+    {
+        Host.OnCommand(new HostMenuCommand(HostCommandKind.ShowManagement, id is null ? null : PluginId.Create(id)));
+        return View;
+    }
+
+    // Waits for the management operations in progress, and for what they caused, to end.
+    public async Task CompleteManagementAsync()
+    {
+        await Management.Ended.WaitAsync(Guard, Token);
+        await SettleAsync();
+    }
+
+    // Reads the selected plugin's source, acknowledges it and presses Approve; the confirmation is then open.
+    public async Task ReviewAndRequestApprovalAsync()
+    {
+        View.ReviewCommand.Execute(null);
+        await CompleteManagementAsync();
+        View.ReviewAcknowledged = true;
+        Assert.True(View.ApproveCommand.CanExecute(null));
+        View.ApproveCommand.Execute(null);
+        Assert.True(ManagementUi.IsConfirmationOpen);
+    }
+
     public async Task<Task> CompleteActionAsync()
     {
         Task current = Host.Actions.Current;
@@ -137,6 +173,7 @@ internal sealed class HostHarness : IAsyncDisposable
         Ops.ApprovalResultGate?.Release();
         Ops.CommandCheckGate?.Release();
         Urls.Gate?.Release();
+        Services.ReleaseAll();
         foreach (FakeCommand command in Ops.ActiveCommands)
         {
             command.Complete(Runtime.Scheduling.CommandActionStatus.Failed);

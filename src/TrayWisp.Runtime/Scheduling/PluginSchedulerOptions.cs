@@ -1,3 +1,4 @@
+using TrayWisp.Core.Scheduling;
 using TrayWisp.Runtime.Execution;
 
 namespace TrayWisp.Runtime.Scheduling;
@@ -68,4 +69,12 @@ public sealed record PluginSchedulerOptions
 
     /// <summary>Settings for every run, such as its timeout; <see cref="PluginRunOptions.Default"/> when <see langword="null"/>.</summary>
     public PluginRunOptions? RunOptions { get; init; }
+
+    /// <summary>
+    /// The host's enablement preferences, applied to every plugin when it is first tracked and again when it reappears after
+    /// its removal, before it can become due or eligible. <see langword="null"/> (the default): the host has no preferences,
+    /// and every newly tracked plugin is enabled. Later changes are made with <see cref="PluginScheduler.SetEnabled"/> and
+    /// <see cref="PluginScheduler.ApplyEnablement"/>. A preference never authorizes anything.
+    /// </summary>
+    public PluginEnablement? InitialEnablement { get; init; }
 }

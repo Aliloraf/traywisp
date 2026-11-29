@@ -158,6 +158,7 @@ internal static class TrayPresenter
         entries.Add(MenuEntry.Host("Status: " + StatusText(plugin), enabled: false, emphasized: true));
         bool refreshable = plugin.Eligibility == PluginEligibility.Eligible;
         entries.Add(MenuEntry.Host("Refresh now", new HostMenuCommand(HostCommandKind.RefreshPlugin, plugin.Id), enabled: refreshable, emphasized: true));
+        entries.Add(MenuEntry.Host("Manage this plugin\u2026", new HostMenuCommand(HostCommandKind.ShowManagement, plugin.Id), emphasized: true));
         entries.Add(MenuEntry.Host("Plugin information\u2026", new HostMenuCommand(HostCommandKind.ShowPluginInfo, plugin.Id), emphasized: true));
         if (plugin.Eligibility == PluginEligibility.PendingApproval)
         {
@@ -281,6 +282,7 @@ internal static class TrayPresenter
 
         entries.Add(MenuEntry.Host("Plugin folder: " + DisplayText.TruncateMiddle(DisplayText.Identity(host.Root), MaxMenuIdentityLength), enabled: false));
         entries.Add(MenuEntry.Separator(MenuOrigin.Host));
+        entries.Add(MenuEntry.Host("Manage plugins\u2026", new HostMenuCommand(HostCommandKind.ShowManagement), enabled: !host.IsStopping, emphasized: true, toolTip: "Review, approve, revoke, enable, disable and run plugins."));
         entries.Add(MenuEntry.Host("Reconcile now", new HostMenuCommand(HostCommandKind.Reconcile), enabled: host.IsRunning, emphasized: true, toolTip: "Scan the plugin folder and check every approval now."));
         if (!view.Overflow.IsEmpty)
         {
@@ -407,7 +409,7 @@ internal static class TrayPresenter
             "TrayWisp approval help",
             fields.ToImmutable(),
             [
-                "TrayWisp never runs a plugin you have not approved. In this version, approvals are made with the traywisp command line, not in this window.",
+                "TrayWisp never runs a plugin you have not approved. Choose Manage plugins in the TrayWisp menu to read a plugin's source and approve it there. With the traywisp command line instead:",
                 "1. Show the plugin's fingerprint and the exact file it covers:",
                 $"   traywisp inspect{root}{data} -- {operand}",
                 "2. Read that file. Approval lets it run as you, with all of your access: it is consent, not a sandbox.",
@@ -494,6 +496,11 @@ internal static class TrayPresenter
 // What the presenter needs to know about the host.
 internal sealed record HostState(string Version, string Root, bool RootIsDefault, string DataDirectory, bool DataDirectoryIsDefault, string TrustStorePath, string DiagnosticsDirectory)
 {
+    // The folder of the plugin preferences (written only when the user enables or disables a plugin), and their file.
+    public string SettingsDirectory { get; init; } = string.Empty;
+
+    public string PreferencesPath { get; init; } = string.Empty;
+
     public bool IsRunning { get; init; } = true;
 
     public bool IsStopping { get; init; }

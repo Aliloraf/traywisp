@@ -37,6 +37,9 @@ internal enum HostCommandKind
     ShowApprovalHelp,
     RefreshPlugin,
     ShowPluginInfo,
+
+    // The management window, with the plugin selected if one is given.
+    ShowManagement,
 }
 
 // A TrayWisp control. Never produced from plugin output.

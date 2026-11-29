@@ -24,7 +24,7 @@ namespace TrayWisp.Runtime.Trust;
 /// know about it, so a host must use one long-lived instance per store for all of its authoritative checks
 /// rather than a new instance for every check (see docs/trust-model.md, "Unsaved invalidations").</para>
 /// </remarks>
-public sealed class PluginTrustService
+public sealed partial class PluginTrustService
 {
     /// <summary>Largest plugin file that is fingerprinted: 16 MiB. Larger files are rejected, never partially hashed.</summary>
     public const long MaxPluginFileBytes = 16L * 1024 * 1024;

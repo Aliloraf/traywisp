@@ -4,7 +4,7 @@ TrayWisp is a planned open-source, lightweight, script-powered desktop customiza
 
 TrayWisp takes ideas from SwiftBar, xbar, Crossbar, YASB and Zebar. It is an independent implementation, not affiliated with any of those projects, and contains none of their source code.
 
-> **Status: early development.** Phase 0 (project foundation), Phase 1 (plugin models, discovery and metadata), Phase 2 (text output parser), Phase 3 (plugin trust and approval), Phase 4 (script execution engine), Phase 5 (scheduling and hot reload), Phase 6 (CLI and plugin diagnostics) and Phase 7 (native Windows system tray and output-driven actions, awaiting review) are implemented. The plugin management interface and the status bar are planned for later phases. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: early development.** Phase 0 (project foundation), Phase 1 (plugin models, discovery and metadata), Phase 2 (text output parser), Phase 3 (plugin trust and approval), Phase 4 (script execution engine), Phase 5 (scheduling and hot reload), Phase 6 (CLI and plugin diagnostics), Phase 7 (native Windows system tray and output-driven actions) and Phase 8 (plugin management interface, awaiting review) are implemented. The status bar is planned for a later phase. See [docs/roadmap.md](docs/roadmap.md).
 
 ## What exists today
 
@@ -13,7 +13,7 @@ TrayWisp takes ideas from SwiftBar, xbar, Crossbar, YASB and Zebar. It is an ind
 | Solution structure, shared build configuration, Windows CI | Implemented |
 | Build-time enforcement of project dependency rules | Implemented |
 | `traywisp` CLI | Implemented: `list`, `inspect`, `approve`, `revoke`, `status`, `run` (one approved plugin, once), `validate-output`, `doctor`, `logs`, with versioned JSON output, documented exit codes and terminal-safe text. See [docs/cli.md](docs/cli.md). |
-| Desktop tray host (WPF) | Implemented (Phase 7): `TrayWisp.Desktop.exe` with `--root`, `--data-dir` and interpreter options, one instance per user and session, one long-lived scheduler, a host icon and up to 64 plugin icons with state glyphs, tooltips from the first title, menus rendered from the parsed output (nesting, separators, disabled, checked, tooltips) with TrayWisp's own controls kept visually separate, overflow paging, Reconcile now, bounded in-memory diagnostics `TW900`–`TW999`, Explorer-restart recovery by the framework, and one bounded shutdown. Approval stays CLI-only. See [docs/desktop-tray.md](docs/desktop-tray.md). |
+| Desktop tray host (WPF) | Implemented (Phase 7): `TrayWisp.Desktop.exe` with `--root`, `--data-dir` and interpreter options, one instance per user and session, one long-lived scheduler, a host icon and up to 64 plugin icons with state glyphs, tooltips from the first title, menus rendered from the parsed output (nesting, separators, disabled, checked, tooltips) with TrayWisp's own controls kept visually separate, overflow paging, Reconcile now, bounded in-memory diagnostics `TW900`–`TW999`, Explorer-restart recovery by the framework, and one bounded shutdown. See [docs/desktop-tray.md](docs/desktop-tray.md). |
 | Output-driven actions | Implemented (Phase 7): actions bound to the exact published output that produced them, rejected when stale; refreshes of the producing plugin through the scheduler under the bound approval; `http`/`https` links after confirmation and an authoritative trust check, handed to the default browser; programs given by a fully qualified local `.exe` path after confirmation, launched directly with separate arguments under a launch-time trust check, supervised like plugin runs (30 s, job object, discarded output). No `PATH` lookup, scripts or `terminal=true`. See [docs/output-actions.md](docs/output-actions.md). |
 | Plugin models, discovery and metadata | Implemented: `name.interval.ext` file names, language classification, SwiftBar/xbar-compatible metadata tags, read-only recursive discovery. See [docs/plugin-format.md](docs/plugin-format.md). Exposed by `traywisp list` and `inspect`. |
 | SwiftBar/xbar-compatible text output parser | Implemented: header titles, nested menus and separators, formatting parameters, and URL, command and refresh actions parsed into inert data, with strict quoting, limits and diagnostics. A documented subset, not full compatibility. See [docs/output-protocol.md](docs/output-protocol.md). Used by the engine, by `traywisp run` and `validate-output`, which show the result as inert text or JSON, and by the tray host, which renders it as menus. |
@@ -21,7 +21,8 @@ TrayWisp takes ideas from SwiftBar, xbar, Crossbar, YASB and Zebar. It is an ind
 | Script execution engine | Implemented: runs an approved `.ps1`, `.py` or `.js` plugin once, after an authoritative trust check made immediately before the launch, with a deterministically resolved installed interpreter (PowerShell 7 or Windows PowerShell, Python 3, Node.js), fixed arguments and no shell, a filtered environment, a timeout, cancellation, 1 MiB stdout and 64 KiB stderr limits, strict UTF-8 decoding, the output parser, and job-object and process-tree termination. Bash and batch are not run. See [docs/execution-engine.md](docs/execution-engine.md). Exposed by `traywisp run`. |
 | Scheduling and hot reload | Implemented: one scheduler per plugin folder runs approved interval plugins on their schedule and manual plugins on request, through the execution engine and its launch-time trust check, with a global concurrency limit (default 4), no overlapping runs of one plugin, failure backoff, a debounced file system watcher plus periodic reconciliation, cancellation and output withdrawal when a plugin is changed, revoked, disabled or removed, permanent blocking of plugins whose process cleanup could not be confirmed, immutable snapshots and bounded shutdown. See [docs/scheduling.md](docs/scheduling.md). Used by the tray host; the CLI runs one plugin per invocation without it. |
 | Bounded local diagnostics | Implemented: a run history of structured summaries (no output, no messages, no paths of roots or interpreters) in `%LOCALAPPDATA%\TrayWisp\diagnostics`, at most 200 records and 1 MiB, locked, atomically replaced, never sent anywhere. See [docs/diagnostics.md](docs/diagnostics.md). |
-| Plugin management interface, customizable status bar | Planned (Phases 8–9) |
+| Plugin management window | Implemented (Phase 8, awaiting review; not yet verified manually on a desktop): tracked plugins with search, filters and independent enabled, approval, activity and last-run statuses; safe source review with the fingerprint of exactly the bytes shown; explicit graphical approval and revocation; enable/disable with persistent preferences that apply before anything can run; Run now through the scheduler; diagnostics and the CLI's run history. Adding and removing plugin files stays manual. See [docs/plugin-management.md](docs/plugin-management.md). |
+| Customizable status bar | Planned (Phase 9) |
 | Versioned JSON output and extended plugin protocol | Planned (Phase 10) |
 
 ## Product direction (planned)
@@ -128,7 +129,7 @@ Every command accepts `--json` for one versioned JSON document on standard outpu
 
 ## Quick start with the desktop tray
 
-After steps 1 to 7 above (the plugin folder exists and contains an approved plugin), build and start the tray host:
+After the plugin folder exists and contains a plugin (approved as above, or to be approved in the management window), build and start the tray host:
 
 ```powershell
 dotnet build src/TrayWisp.Desktop --configuration Release
@@ -137,6 +138,7 @@ dotnet build src/TrayWisp.Desktop --configuration Release
 
 - The TrayWisp icon (a diamond) and one icon per plugin appear in the notification area; on Windows 11 they usually start in the overflow flyout until you choose to show them. Hover for a tooltip, right-click for the menu.
 - **Refresh now** in a plugin's menu runs it once through the scheduler; interval plugins (`name.10m.py`) also refresh on their own.
+- **Manage plugins…** in the TrayWisp icon's menu opens the management window: read a plugin's source, approve or revoke it, enable or disable it, run it now. No command line is needed for that (see [docs/plugin-management.md](docs/plugin-management.md)).
 - Links and programs in plugin menus ask for confirmation every time and show the exact URL, or the program and every argument.
 - After `traywisp approve` or `traywisp revoke`, choose **Reconcile now** in the TrayWisp icon's menu (otherwise it is noticed within 30 seconds).
 - **Exit TrayWisp** in the TrayWisp icon's menu stops everything and reports any process it could not confirm ended.
@@ -161,7 +163,7 @@ src/
   TrayWisp.Core/       Platform-independent plugin models, file-name, metadata and output parsers, trust models
   TrayWisp.Runtime/    Plugin discovery, trust, the execution engine, the scheduler and the run history
   TrayWisp.Cli/        Command-line application (traywisp.exe): commands, parser, terminal-safe text and JSON output
-  TrayWisp.Desktop/    WPF tray host (TrayWisp.Desktop.exe): lifecycle, presentation, the Windows Forms notification-area adapter
+  TrayWisp.Desktop/    WPF tray host (TrayWisp.Desktop.exe): lifecycle, presentation, the Windows Forms notification-area adapter, plugin management
 tests/
   TrayWisp.Core.Tests/
   TrayWisp.Runtime.Tests/
@@ -196,6 +198,7 @@ docs/
 - [Command-line interface](docs/cli.md)
 - [Diagnostics storage](docs/diagnostics.md)
 - [Desktop tray host](docs/desktop-tray.md)
+- [Plugin management](docs/plugin-management.md)
 - [Output-driven actions](docs/output-actions.md)
 - [Roadmap](docs/roadmap.md)
 - [Security model](docs/security.md)

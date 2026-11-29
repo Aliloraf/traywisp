@@ -1,6 +1,6 @@
 # Architecture
 
-This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 7, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host and output-driven actions are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area. Nothing displays persistent text (the status bar is planned).
+This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 8, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host, output-driven actions and the plugin management window are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area. Nothing displays persistent text (the status bar is planned).
 
 ## Projects
 
@@ -9,7 +9,7 @@ This document covers how TrayWisp is structured and the rules that hold it toget
 | `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text output parsing, trust models and policy, execution statuses, diagnostics and output decoding (implemented). No file system, process, network, clock or environment access. |
 | `TrayWisp.Runtime` | `net10.0` | Class library | Plugin discovery, plugin trust and the approval store, the execution engine, scheduling and hot reload, the run history and read-only host checks (implemented). |
 | `TrayWisp.Cli` | `net10.0` | `traywisp.exe` | Command-line interface (implemented): `list`, `inspect`, `approve`, `revoke`, `status`, `run`, `validate-output`, `doctor`, `logs`, help and version. See [cli.md](cli.md). |
-| `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)). Planned: plugin management interface, customizable status bar. |
+| `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)) with the plugin management window (implemented, see [plugin-management.md](plugin-management.md)). Planned: customizable status bar. |
 | `TrayWisp.Core.Tests` | `net10.0` | xUnit v3 test app | Tests for Core. |
 | `TrayWisp.Runtime.Tests` | `net10.0` | xUnit v3 test app | Tests for Runtime. |
 | `TrayWisp.Cli.Tests` | `net10.0` | xUnit v3 test app | Tests for the CLI: in-process through its internals, and process-level with the built `traywisp.exe`, which is copied next to the tests. References the CLI, Runtime and the test helper. |
@@ -291,7 +291,17 @@ Design choices:
 - **One supervision engine.** Programs run through the engine's `PluginProcessRun`, which still requires an approved lease: the launch-time check of the producing plugin with the bound approval. No public member takes an executable, arguments or start information.
 - **Framework tray.** `NotifyIcon` owns the message window and Explorer-restart re-registration; TrayWisp's adapter is small and behind an interface, so orchestration is tested without Explorer.
 - **No second scheduler, watcher, timer or trust cache in Desktop**, and no snapshot data used as authorization.
-- No new packages: Windows Forms and WPF are in the Windows Desktop shared framework; two `user32` functions (`DestroyIcon`, `RegisterWindowMessageW`) are `LibraryImport`s, which is why Desktop sets `AllowUnsafeBlocks`.
+- No new packages: Windows Forms and WPF are in the Windows Desktop shared framework; two `user32` functions (`DestroyIcon`, `RegisterWindowMessageW`) and one `dwmapi` function (`DwmSetWindowAttribute`, a dark native title bar) are `LibraryImport`s, which is why Desktop sets `AllowUnsafeBlocks`.
+
+## Plugin management (implemented)
+
+The design of [plugin-management.md](plugin-management.md):
+
+- **Presentation, not a second engine.** `ManagementController` (operations), `ManagementViewModel` (state, no controls), `ManagementPresenter` (pure mapping) and one XAML window. It follows the tray host's own snapshot delivery and changes things only through the shared trust service, the preference store and the scheduler's existing contract. `HostConfiguration` hands out the one trust service through `HostManagementServices`.
+- **One read, two views.** Source review extends the inspection's hashing loop with an optional bounded capture instead of reading the file again, so the text a person approves and the fingerprint that is approved cannot come from different contents.
+- **Preferences are facts for the scheduler, applied in the step that creates an entry**, not corrections made after it started. They are loaded before the scheduler exists, immutable and bounded, and can only take away.
+- **Disable first, then save; save first, then enable.** Either order fails towards not running.
+- **Identity, not position.** Selection, operations and results carry the `PluginId` they began with.
 
 ## Planned component responsibilities
 
@@ -305,7 +315,6 @@ Nothing in this section is implemented. It records the intended direction so tha
 - Recording scheduled runs in the run history, when a long-lived host uses the scheduler (the CLI records its runs since Phase 6; the scheduler keeps its run summaries in memory only).
 
 **Desktop**
-- Plugin management interface: approval, enable/disable, manual runs, diagnostics (Phase 8).
 - Customizable status bar for persistent text widgets (Phase 9, see the next section).
 
 The CLI launches plugins only through `PluginExecutionService`, and so does the desktop host (scheduled, manual and action refreshes through `PluginScheduler`, which uses it; command actions through the engine's internal action entry point under a launch-time check), so no execution path, whether scheduled, manual, CLI or an output-driven action, can bypass the trust check. The [security model](security.md) describes the checks and their limits.

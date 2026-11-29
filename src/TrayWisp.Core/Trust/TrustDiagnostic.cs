@@ -72,6 +72,15 @@ public enum TrustDiagnosticCode
     /// <summary>The plugin file or its path changed while it was being inspected.</summary>
     FileChangedDuringInspection = 523,
 
+    /// <summary>The plugin file is larger than the source review limit. It can still be inspected and approved with the CLI.</summary>
+    SourceTooLargeToReview = 524,
+
+    /// <summary>The plugin file is not text that can be displayed for review (binary, malformed, or too many or too long lines).</summary>
+    SourceNotReviewable = 525,
+
+    /// <summary>The plugin file's encoding is not one in which the displayed text is certain to be the text that runs.</summary>
+    SourceEncodingNotReviewable = 526,
+
     /// <summary>The plugin has no current approval.</summary>
     ApprovalPending = 530,
 

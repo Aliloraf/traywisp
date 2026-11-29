@@ -2,7 +2,7 @@
 
 This document specifies plugin trust and approval: how TrayWisp identifies a plugin for approval, fingerprints its content, records explicit approvals, invalidates them, and decides whether a plugin may run.
 
-**Status (Phase 3, used by Phases 4 to 7).** Everything in this document is **implemented and tested**, except where a section says *planned*. The execution engine ([execution-engine.md](execution-engine.md)) calls the authoritative check immediately before every launch, the scheduler ([scheduling.md](scheduling.md)) uses the same trust service for its own checks, the command line ([cli.md](cli.md)) exposes inspection, approval, revocation and the trust check, and the tray host's output actions ([output-actions.md](output-actions.md)) use `CheckTrust(approvalIdentity)` and the expected-approval launch check of the same long-lived service. Later phases must use it as described in [Integration obligations](#integration-obligations-for-later-phases).
+**Status (Phase 3, used by Phases 4 to 8).** Everything in this document is **implemented and tested**, except where a section says *planned*. The execution engine ([execution-engine.md](execution-engine.md)) calls the authoritative check immediately before every launch, the scheduler ([scheduling.md](scheduling.md)) uses the same trust service for its own checks, the command line ([cli.md](cli.md)) exposes inspection, approval, revocation and the trust check, and the tray host's output actions ([output-actions.md](output-actions.md)) use `CheckTrust(approvalIdentity)` and the expected-approval launch check of the same long-lived service; and the management window ([plugin-management.md](plugin-management.md)) reviews, approves and revokes with it. Later phases must use it as described in [Integration obligations](#integration-obligations-for-later-phases).
 
 **Approval is consent, not sandboxing.** An approved plugin runs with all of your user account's access. Approval only records that you chose to trust exactly this content at this location. See [security.md](security.md#trust-model).
 
@@ -359,6 +359,9 @@ Every operation returns at most 64 diagnostics (in practice one to three). When 
 | TW521 | FileUnreadable | PluginUnavailable |
 | TW522 | FileTooLarge | PluginUnavailable |
 | TW523 | FileChangedDuringInspection | PluginUnavailable |
+| TW524 | SourceTooLargeToReview (Warning) | source review: TooLarge (fingerprinted, not shown) |
+| TW525 | SourceNotReviewable (Warning) | source review: NotReviewable |
+| TW526 | SourceEncodingNotReviewable (Warning) | source review: NotReviewable |
 | TW530 | ApprovalPending (Info) | PendingApproval |
 | TW531 | ContentChanged (also: an unsaved invalidation of this instance) | ContentChanged; approval: alongside FingerprintMismatch or StoreUnavailable |
 | TW532 | ApprovalInvalidated (Info) | ContentChanged; approval: FingerprintMismatch |
@@ -381,6 +384,7 @@ Every operation returns at most 64 diagnostics (in practice one to three). When 
 | Limit | Value | When exceeded |
 | --- | --- | --- |
 | Plugin file content | 16 MiB (16,777,216 bytes), enforced on bytes read | `TW522`, not hashed |
+| Source shown by a review | 1 MiB (1,048,576 bytes), enforced on bytes read | `TW524`, not shown |
 | Hash buffer | 64 KiB | — (memory bound) |
 | Serialized store | 4 MiB (4,194,304 bytes), on read and before publishing | `TW543` |
 | Approval records | 4,096 | `TW544`; replacing an existing record is allowed at the limit |
@@ -431,10 +435,10 @@ Windows-specific behaviour is tested against real temporary directories and isol
 
 ## Integration obligations for later phases
 
-Phase 4 implemented the first obligation below (see [execution-engine.md](execution-engine.md#authorization)), Phase 5 the scheduling obligation (see [scheduling.md](scheduling.md)) and Phase 6 the CLI obligation (see [cli.md](cli.md)) and Phase 7 the output-action obligation (see [output-actions.md](output-actions.md)); the others are *planned, not implemented*. Later phases must:
+Phase 4 implemented the first obligation below (see [execution-engine.md](execution-engine.md#authorization)), Phase 5 the scheduling obligation (see [scheduling.md](scheduling.md)) Phase 6 the CLI obligation (see [cli.md](cli.md)), Phase 7 the output-action obligation (see [output-actions.md](output-actions.md)) and Phase 8 the management obligation (see [plugin-management.md](plugin-management.md)). Later phases must:
 
 - **Phase 4 (execution), implemented.** Call `CheckTrust` immediately before every launch, on every path: scheduled, manual, CLI and output-driven. Launch only when it returns `Approved`, and launch **exactly the `ValidatedFilePath` of that immediate check**. Never reconstruct a launch path from the root and the case-insensitive identity, from an approval identity, or from an earlier discovery descriptor or decision. Use one long-lived `PluginTrustService` per store for all authoritative checks, so that [unsaved invalidations](#unsaved-invalidations) keep being enforced and retried. Never cache a decision, never treat a fingerprint, a discovery result or an earlier decision as authorization, and add no bypass. If a one-off override is ever added, it must be an explicit per-invocation user action recorded in diagnostics (see [security.md](security.md#trust-checks-on-every-execution-path)). Associate each run's output with the decision's `Approval` identity. Narrow the TOCTOU window further where practical, and document what remains. Hosts satisfy this by running plugins only through `PluginExecutionService.RunAsync`.
 - **Phase 7 (output-driven actions), implemented.** When an action is activated, check the producing output's approval identity and act only on `Approved`: `CheckTrust(approvalIdentity)` for URLs (after the confirmation), the expected-approval `CheckTrustForExecution` immediately before a program launch, and the expected approval of the refresh run's launch-time check for refreshes. A `StaleApproval` or `ContentChanged` refuses the action and invalidates the plugin's scheduler state at once.
 - **Phase 5 (scheduling and hot reload), implemented.** Cancel in-flight runs when a check denies a plugin (any observation other than the same approval invalidates the plugin's state and requests cancellation). Never revoke or prune an approval because a plugin is missing from an incomplete discovery result (the scheduler never revokes or prunes approvals at all; a plugin missing from an incomplete scan is kept as uncertain). Use the host's single trust service for every check (the scheduler uses the execution service's). After a host approves or revokes, it calls `PluginScheduler.NotifyTrustChanged`.
 - **Phase 6 (CLI), implemented.** `inspect` presents `Inspect` results for review (fingerprint, validated path, metadata; not the content), `approve` passes the reviewed fingerprint to `Approve`, `revoke` and `status` use `Revoke` and `CheckTrust`, all with one trust service per invocation; diagnostics are escaped, and the text explains that approval is consent, not sandboxing (see [cli.md](cli.md)). Because each invocation has its own service, an unsaved invalidation is forgotten when the invocation ends.
-- **Phase 8 (UI).** Present `Inspect` results for review, preferably with the content itself, and pass the reviewed fingerprint to `Approve`. Show diagnostics escaped. Explain that approval is consent, not sandboxing.
+- **Phase 8 (management window), implemented.** `ReviewSource` makes the same inspection as `Inspect` and also returns the source, captured by the hashing loop itself (the same reads of the same handle; ordinary inspections capture nothing). The reviewed fingerprint, and no other, is passed to `Approve`; `Revoke` removes the identity's current approval. Diagnostics are escaped, and the confirmation explains that approval is consent, not sandboxing. The scheduler is notified after every change.

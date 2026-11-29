@@ -144,6 +144,7 @@ public sealed class ScheduledPlugin
         PluginRunSummary? lastRun,
         PublishedPluginOutput? output,
         long lifecycleRevision,
+        long trackingInstance,
         bool actionRunning = false)
     {
         Descriptor = descriptor;
@@ -161,6 +162,7 @@ public sealed class ScheduledPlugin
         LastRun = lastRun;
         Output = output;
         LifecycleRevision = lifecycleRevision;
+        TrackingInstance = trackingInstance;
         ActionRunning = actionRunning;
     }
 
@@ -231,6 +233,13 @@ public sealed class ScheduledPlugin
     /// plugin is discovered again, so it does not identify a lifecycle on its own.
     /// </summary>
     public long LifecycleRevision { get; }
+
+    /// <summary>
+    /// Identifies this tracking of the plugin, from its discovery to its removal, within this scheduler instance: the same
+    /// in every snapshot until a complete scan removes the plugin, and another one when a plugin is discovered under the
+    /// identity again, also when no snapshot without it was observed in between. Descriptive only; it authorizes nothing.
+    /// </summary>
+    public long TrackingInstance { get; }
 
     /// <summary>
     /// <see langword="true"/> when the active work counted in <see cref="Activity"/> is a command action of this plugin's

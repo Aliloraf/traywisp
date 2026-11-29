@@ -2,7 +2,7 @@
 
 This document specifies TrayWisp's bounded, local run history and the read-only host checks that `traywisp doctor` uses: what is stored, the file format, its bounds, locking and replacement, corruption handling, privacy and the Runtime API.
 
-**Status (Phase 6).** Everything in this document is **implemented and tested** in `TrayWisp.Runtime/Diagnostics`, except where a section says *planned*. The CLI (`traywisp run`, `traywisp logs`, `traywisp doctor`; see [cli.md](cli.md)) is its only user. The Phase 5 scheduler does not record its runs, and the Phase 7 tray host does not write the history either (its host diagnostics `TW900`–`TW999` stay in memory, see [desktop-tray.md](desktop-tray.md#diagnostics)); a later host can use the same service.
+**Status (Phase 6).** Everything in this document is **implemented and tested** in `TrayWisp.Runtime/Diagnostics`, except where a section says *planned*. The CLI (`traywisp run`, `traywisp logs`, `traywisp doctor`; see [cli.md](cli.md)) is its only user. The Phase 5 scheduler does not record its runs, and the Phase 7 tray host does not write the history either (its host diagnostics `TW900`–`TW999` stay in memory, see [desktop-tray.md](desktop-tray.md#diagnostics)); a later host can use the same service. Since Phase 8 the tray's management window can display the history, read-only ([plugin-management.md](plugin-management.md#diagnostics-and-history)), and the plugin preferences use the same storage checks and code range.
 
 The history is for local troubleshooting of recent runs. It is not analytics or telemetry: **nothing is ever sent anywhere**, and TrayWisp has no network code for it.
 
@@ -187,6 +187,16 @@ An invalid (`TW811`), oversized (`TW813`), over-full (`TW814`) or newer-version 
 | TW819 | RecordRejected | unsupported identity or root, or a root overlapping the history |
 | TW820 | RecordsEvicted (Info) | oldest records removed |
 | TW821 | HistoryNotFound (Info) | no history yet |
+| TW830 | PreferencesUnreadable | plugin preferences: `Unavailable` |
+| TW831 | PreferencesCorrupt | plugin preferences: `Corrupt`, never overwritten |
+| TW832 | PreferencesUnsupportedVersion | plugin preferences: `UnsupportedVersion`, never overwritten |
+| TW833 | PreferencesTooLarge | over 1 MiB, read or written |
+| TW834 | PreferencesTooManyRecords | over 1,024 records, read or written |
+| TW835 | PreferencesLockTimeout | `Unavailable` |
+| TW836 | PreferencesLockFailed | `Unavailable` |
+| TW837 | PreferencesWriteFailed | the previous preferences are unchanged |
+| TW838 | PreferenceRejected | unsupported identity or root, or a root overlapping the settings folder |
+| TW839 | PreferencesNotFound (Info) | no preferences yet: every plugin is enabled |
 
 Messages are English, never contain plugin output, and quote paths with `PluginDiagnosticText`.
 
@@ -207,4 +217,4 @@ There is no clear command in this phase. To remove the history, close every Tray
 - Records are ordered by commit, which is chronological for one process; concurrent processes may commit in a slightly different order than they started.
 - The root identifier and plugin identities are not anonymous (see [What is stored](#what-is-stored)).
 - Same-user programs can read, edit or delete the history; it is not signed or encrypted.
-- *Planned, not implemented:* a clear command, history in the plugin management interface (Phase 8).
+- *Planned, not implemented:* a clear command.

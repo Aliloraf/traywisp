@@ -32,8 +32,20 @@ internal enum DesktopDiagnosticCode
     ActionHostStopping = 922,
     ActionRejected = 923,
 
-    // Trust at activation: TW930-TW939.
+    // Trust at activation: TW930.
     ActionTrustDenied = 930,
+
+    // Management: approval and revocation: TW931-TW934.
+    PluginApproved = 931,
+    PluginNotApproved = 932,
+    PluginRevoked = 933,
+    PluginNotRevoked = 934,
+
+    // Management: source review: TW935.
+    SourceNotReviewed = 935,
+
+    // Management: an explicit approval check: TW936.
+    ApprovalChecked = 936,
 
     // Targets and confirmation: TW940-TW949.
     ActionUnsupportedTarget = 940,
@@ -64,8 +76,21 @@ internal enum DesktopDiagnosticCode
     UrlHandoffOutstanding = 982,
     ShutdownStepFailed = 983,
 
-    // Windows: TW990-TW994.
+    // Management work outstanding at shutdown: TW984.
+    ManagementOutstanding = 984,
+
+    // Windows: TW990-TW991.
     WindowCloseFailed = 990,
+    ManagementWindowFailed = 991,
+
+    // Management operations and preferences: TW992-TW998.
+    ManagementRejected = 992,
+    ManagementFailed = 993,
+    PreferencesUnavailable = 994,
+    PreferenceSaved = 995,
+    PreferenceNotSaved = 996,
+    PreferencesReloaded = 997,
+    EnablementLimitReached = 998,
 
     // Bounds: TW999.
     DiagnosticLimitReached = 999,

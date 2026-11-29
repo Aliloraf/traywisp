@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows;
 using System.Windows.Threading;
+using TrayWisp.Desktop.Management;
 using TrayWisp.Desktop.Native;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Desktop.Ui;
@@ -80,16 +81,27 @@ internal sealed class DesktopApplication(Application application) : IDisposable
             diagnostics.Add(DesktopDiagnosticSeverity.Warning, DesktopDiagnosticCode.PluginRootUnavailable, warning);
         }
 
+        if (!configuration.Preferences.Succeeded)
+        {
+            string code = configuration.Preferences.Diagnostics.IsEmpty ? string.Empty : $", TW{(int)configuration.Preferences.Diagnostics[0].Code}";
+            diagnostics.Add(DesktopDiagnosticSeverity.Error, DesktopDiagnosticCode.PreferencesUnavailable, $"The plugin preferences cannot be read ({configuration.Preferences.Status}{code}). Every plugin is disabled and nothing runs by itself until they can be read; open Manage plugins.");
+        }
+
         try
         {
             _shell = new WinFormsTrayShell(SynchronizationContext.Current ?? new DispatcherSynchronizationContext(application.Dispatcher));
             var dispatcher = new WpfDispatcher(application.Dispatcher);
-            _tray = new TrayHost(configuration.Scheduler, _shell, dispatcher, new WpfHostUi(dispatcher, diagnostics), new ShellUrlLauncher(), configuration.State, diagnostics);
+            var management = new ManagementSetup(configuration.Management, new WpfManagementUi(dispatcher, diagnostics), configuration.Preferences);
+            _tray = new TrayHost(configuration.Scheduler, _shell, dispatcher, new WpfHostUi(dispatcher, diagnostics), new ShellUrlLauncher(), configuration.State, diagnostics, management: management);
             _tray.ExitRequested += () => _ = ExitAsync();
             Task started = _tray.StartAsync();
             if (!configuration.Warnings.IsEmpty)
             {
                 _shell.ShowNotification("TrayWisp", configuration.Warnings[0], NotificationKind.Warning);
+            }
+            else if (!configuration.Preferences.Succeeded)
+            {
+                _shell.ShowNotification("TrayWisp", "Your plugin preferences cannot be read, so every plugin is disabled. Open Manage plugins in the TrayWisp menu.", NotificationKind.Error);
             }
 
             await started.ConfigureAwait(true);
@@ -163,6 +175,12 @@ internal sealed class DesktopApplication(Application application) : IDisposable
         {
             text.Append(text.Length == 0 ? string.Empty : "\n\n")
                 .Append("A link you confirmed had already been passed to Windows, and Windows has not answered. TrayWisp cannot take it back and closed no browser; the link may still open.");
+        }
+
+        if (result is { ManagementEnded: false, OutstandingManagement: not (ManagementOperationKind.ReviewSource or ManagementOperationKind.ReadHistory) })
+        {
+            text.Append(text.Length == 0 ? string.Empty : "\n\n")
+                .Append("A change you had requested (an approval, a revocation or a preference) had not ended. Whether it was saved is not known; check it when you start TrayWisp again.");
         }
 
         return text.Length == 0 ? null : text.ToString();
