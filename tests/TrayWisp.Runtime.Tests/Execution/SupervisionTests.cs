@@ -151,17 +151,21 @@ public sealed class SupervisionTests : IDisposable
     public async Task CompletionBeforeTheDeadlineSucceedsWhenSupervisionResumesAfterIt()
     {
         _env.Approved("a.ps1", "out Title");
+        var time = new JumpingTimeProvider();
         var hooks = new ExecutionTestHooks
         {
             BeforeDecision = async arbiter =>
             {
+                // The clock passes the deadline after the completion was recorded and before the supervisor decides. Moved by
+                // the test rather than waited for, so the deadline can be generous for the real process.
                 await WaitUntilAsync(() => arbiter.CompletionRecorded);
-                await WaitUntilAsync(() => arbiter.TimeUntilDeadline() <= TimeSpan.Zero);
+                time.Jump(PluginExecutionOptions.MaxTimeout);
+                Assert.True(arbiter.TimeUntilDeadline() <= TimeSpan.Zero);
             },
         };
+        var service = new PluginExecutionService(_env.TrustService, _env.HelperOptions, time, hooks);
 
-        // Long enough for the helper to start and complete well before the deadline.
-        PluginExecutionResult result = await _env.RunAsync(Service(hooks), "a.ps1", TimeSpan.FromSeconds(3));
+        PluginExecutionResult result = await _env.RunAsync(service, "a.ps1", PluginExecutionOptions.MaxTimeout);
 
         Assert.Equal(PluginExecutionStatus.Succeeded, result.Status);
         Assert.Equal("Title", Assert.Single(result.Output!.Titles).Item.Text);
@@ -176,8 +180,9 @@ public sealed class SupervisionTests : IDisposable
         {
             BeforeDecision = async arbiter =>
             {
-                // Resumed by the deadline. Before the supervisor decides, the plugin completes.
-                Assert.True(arbiter.TimeUntilDeadline() <= TimeSpan.Zero);
+                // Resumed by the deadline's timer, which may fire a little early (the supervisor then waits for the rest).
+                // Once the deadline has passed, and before the supervisor decides, the plugin completes.
+                await WaitUntilAsync(() => arbiter.TimeUntilDeadline() <= TimeSpan.Zero);
                 await File.WriteAllTextAsync(marker, string.Empty);
                 await WaitUntilAsync(() => arbiter.CompletionRecorded);
             },
@@ -300,5 +305,15 @@ public sealed class SupervisionTests : IDisposable
     // Stands for a failure that is not operational (like running out of memory), which must not become a result.
     private sealed class InjectedFatalException : Exception
     {
+    }
+
+    // The system clock, which a test can move forward. Timers run in real time.
+    private sealed class JumpingTimeProvider : TimeProvider
+    {
+        private long _offset;
+
+        public override long GetTimestamp() => base.GetTimestamp() + Volatile.Read(ref _offset);
+
+        public void Jump(TimeSpan by) => Interlocked.Add(ref _offset, (long)((Int128)by.Ticks * TimestampFrequency / TimeSpan.TicksPerSecond));
     }
 }

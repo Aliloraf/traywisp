@@ -10,8 +10,8 @@ This roadmap is **tentative**. Scope and order beyond the current phase may chan
 | 3 | Plugin trust and approval | **Complete** |
 | 4 | Script execution engine | **Complete** |
 | 5 | Scheduling and hot reload | **Complete** |
-| 6 | CLI and plugin diagnostics | **Implemented** (awaiting review) |
-| 7 | Native Windows system tray | Planned |
+| 6 | CLI and plugin diagnostics | **Complete** |
+| 7 | Native Windows system tray | **Implemented** (awaiting review) |
 | 8 | Plugin management interface | Planned |
 | 9 | Customizable status bar | Planned |
 | 10 | Extended plugin protocol and ecosystem | Planned |
@@ -105,7 +105,7 @@ Specified in [scheduling.md](scheduling.md).
 
 Not in Phase 5: CLI commands, Desktop, tray or status bar integration, persistent plugin settings, execution of output actions, automatic approval, process enumeration, native launcher, sandboxing.
 
-## Phase 6: CLI and plugin diagnostics (implemented)
+## Phase 6: CLI and plugin diagnostics (complete)
 
 Specified in [cli.md](cli.md) and [diagnostics.md](diagnostics.md).
 
@@ -123,10 +123,23 @@ Specified in [cli.md](cli.md) and [diagnostics.md](diagnostics.md).
 
 Not in Phase 6: an interactive shell, watch mode, a daemon, IPC with a desktop host, a tray, a persistent scheduler, persistent settings, a clear-history command, execution of output actions, automatic approval, telemetry.
 
-## Phase 7: Native Windows system tray
+## Phase 7: Native Windows system tray (implemented)
 
-- A desktop host with a tray icon per plugin: icon, tooltip and menu rendered from the menu model. Persistent text is not possible in the tray (see [architecture.md](architecture.md#platform-constraint-the-windows-notification-area)).
-- Output-driven actions under the rules in [security.md](security.md#output-driven-actions), with trust checked when the action is activated.
+Specified in [desktop-tray.md](desktop-tray.md) and [output-actions.md](output-actions.md).
+
+- Desktop: `TrayWisp.Desktop.exe` as a tray-oriented WPF application (explicit shutdown, no window at startup) with the CLI's locations, `--root`, `--data-dir` and explicit interpreter options, validated completely before the scheduler is created; a missing plugin folder is reported and recovered by reconciliation, unsafe configuration fails closed; nothing is created, repaired or installed.
+- Single instance per user and session through a SID-named `Local\` mutex owned by the UI thread, with abandoned-lock reporting; no IPC.
+- One long-lived trust service, execution service and scheduler per host; snapshots consumed with `WaitForChangeAsync`, coalesced into at most one UI delivery, stale revisions ignored; scheduler faults and halts fail closed.
+- Windows Forms `NotifyIcon` and `ContextMenuStrip` behind a small adapter interface (no `Shell_NotifyIcon` code of its own; the framework handles `TaskbarCreated`): a host icon and up to 64 plugin icons with original, shape-distinct state glyphs drawn in code; overflow listed in paged host menus.
+- Tooltips from the first title (or metadata title, or identity) with fixed status text and the identity, 127 characters, grapheme-safe; menus rendered from the parsed model in parser order and nesting with separators, disabled, checked, tooltips, trim and length, built lazily per level and bounded (512 entries, 100 per level); `color`, `font`, `size` and rotation not supported; TrayWisp's controls drawn distinctly and never produced from output; mnemonics escaped.
+- A native display policy for untrusted text built on Core's `UnicodeVisibility` (identities, text, labels).
+- Runtime: a scheduler-integrated action contract. `OutputActionBinding` ties an action to its exact publication (identity, run, approval, lifecycle revision, menu item object); `CheckActionBinding`; `RequestActionRefreshAsync` (activation-time `CheckTrust(approval)`, then an atomic check and enqueue, bound to the publication's approval, dropped by any invalidation; new `RefreshRequestStatus.Stale`, `TrustDenied` and `Cancelled`); `HandOffUrlActionAsync` (URL policy, binding, `CheckTrust(approval)`, binding again and the handoff as one background operation); `RunCommandActionAsync` (atomic reservation of the plugin and one execution slot, executable validation with the interpreter rules, the launch-time check with the bound approval and its lease, the engine's `PluginProcessRun` supervision, the cleanup registry, the caller's cancellation connected before the reservation, follow-up refresh only after success and another check of the bound approval).
+- Actions only on explicit clicks, one at a time per host, links and programs after a confirmation that shows the exact target and every argument; no remembered choices.
+- Bounded shutdown shared by every caller: cancellation signalled before any native teardown, native steps attempted independently, a deadline of its own for host work such as a hanging URL handoff, and honest incomplete results and exit codes; best-effort session end.
+- Diagnostics `TW900`–`TW999` in memory only.
+- Tests: a new `TrayWisp.Desktop.Tests` project (presentation, host lifecycle and actions with a fake notification area and the scheduler's fakes, and the Windows Forms adapter on an STA thread with hidden icons), and Runtime tests for the action contract and real program launches with the helper.
+
+Not in Phase 7: approval or revocation in the UI, persistent enable/disable, plugin installation, a management dashboard, title rotation, colour and font rendering, `terminal=true`, bare command names and `PATH` lookup for actions, autostart, IPC with the CLI, a status bar, run-history writing by the tray, manual GUI verification.
 
 ## Phase 8: Plugin management interface
 

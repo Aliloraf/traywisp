@@ -9,6 +9,7 @@
     <Project Path="tests/TrayWisp.Core.Tests/TrayWisp.Core.Tests.csproj" />
     <Project Path="tests/TrayWisp.Runtime.Tests/TrayWisp.Runtime.Tests.csproj" />
     <Project Path="tests/TrayWisp.Cli.Tests/TrayWisp.Cli.Tests.csproj" />
+    <Project Path="tests/TrayWisp.Desktop.Tests/TrayWisp.Desktop.Tests.csproj" />
     <Project Path="tests/TrayWisp.TestHelper/TrayWisp.TestHelper.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">

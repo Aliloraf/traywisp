@@ -1,14 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    The desktop host: a tray-oriented WPF application. Windows Forms is used only for the notification area
+    (NotifyIcon and its ContextMenuStrip menus, see docs/desktop-tray.md, "Native implementation"); every window is WPF.
+  -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Required by LibraryImport, used for the two user32 functions the tray needs (Native/NativeMethods.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Windows Forms and WPF share type names (Application, MessageBox, ...): Windows Forms types are always qualified. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\TrayWisp.Core\TrayWisp.Core.csproj" />
     <ProjectReference Include="..\TrayWisp.Runtime\TrayWisp.Runtime.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TrayWisp.Desktop.Tests" />
   </ItemGroup>
 
 </Project>

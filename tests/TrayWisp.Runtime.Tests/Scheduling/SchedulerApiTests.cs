@@ -30,8 +30,14 @@ public sealed class SchedulerApiTests
     [Fact]
     public void TheSchedulingNamespaceExposesOnlyTheDocumentedTypes()
     {
+        // Phase 7 added the output action types (docs/output-actions.md).
         string[] expected =
         [
+            nameof(CommandActionResult),
+            nameof(CommandActionStatus),
+            nameof(OutputActionBinding),
+            nameof(OutputActionBindingStatus),
+            nameof(OutputActionPolicy),
             nameof(PluginCleanupBlock),
             nameof(PluginRunSummary),
             nameof(PluginScheduler),
@@ -41,6 +47,10 @@ public sealed class SchedulerApiTests
             nameof(ScheduledPlugin),
             nameof(SchedulerDiscoveryState),
             nameof(SchedulerStopResult),
+            nameof(UrlActionResult),
+            nameof(UrlActionStatus),
+            nameof(UrlHandoff),
+            nameof(ValidatedUrl),
         ];
         string[] actual = [.. Runtime.GetExportedTypes().Where(type => type.Namespace == "TrayWisp.Runtime.Scheduling").Select(type => type.Name).Order(StringComparer.Ordinal)];
         Assert.Equal(expected, actual);
@@ -52,21 +62,59 @@ public sealed class SchedulerApiTests
         ConstructorInfo constructor = Assert.Single(typeof(PluginScheduler).GetConstructors());
         Assert.Equal([typeof(PluginExecutionService), typeof(string), typeof(PluginSchedulerOptions)], constructor.GetParameters().Select(parameter => parameter.ParameterType));
 
-        // No public member accepts a trust service, operations, delegates, paths to launch or processes.
+        // No public member accepts a trust service, operations, delegates (but one), paths to launch or processes.
         foreach (MethodBase method in typeof(PluginScheduler).GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static).OfType<MethodBase>())
         {
             foreach (ParameterInfo parameter in method.GetParameters())
             {
-                Assert.False(typeof(Delegate).IsAssignableFrom(parameter.ParameterType), $"{method.Name}({parameter.Name})");
+                // One exception: the URL handoff, which the scheduler calls itself, so that the final authorization and the
+                // handoff are one operation and no authorization result has to leave the scheduler to be used later.
+                bool handoff = method.Name == nameof(PluginScheduler.HandOffUrlActionAsync) && parameter.ParameterType == typeof(UrlHandoff);
+                Assert.True(handoff || !typeof(Delegate).IsAssignableFrom(parameter.ParameterType), $"{method.Name}({parameter.Name})");
                 Assert.NotEqual(typeof(PluginTrustService), parameter.ParameterType);
                 Assert.NotEqual(typeof(PluginExecutionResult), parameter.ParameterType);
             }
         }
 
         string[] methods = [.. typeof(PluginScheduler).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(method => !method.IsSpecialName).Select(method => method.Name).Distinct().Order(StringComparer.Ordinal)];
-        Assert.Equal(["DisposeAsync", "NotifyTrustChanged", "RequestReconciliation", "RequestRefresh", "RequestRescan", "SetEnabled", "StartAsync", "StopAsync", "WaitForChangeAsync"], methods);
+        Assert.Equal(
+            [
+                "CheckActionBinding", "DisposeAsync", "HandOffUrlActionAsync", "NotifyTrustChanged", "RequestActionRefreshAsync", "RequestReconciliation", "RequestRefresh",
+                "RequestRescan", "RunCommandActionAsync", "SetEnabled", "StartAsync", "StopAsync", "WaitForChangeAsync",
+            ],
+            methods);
         Assert.False(typeof(SchedulerOperations).IsPublic);
         Assert.False(typeof(SchedulerTestHooks).IsPublic);
+    }
+
+    [Fact]
+    public void OutputActionsTakeOnlyBindingsAndExposeNoLaunchPath()
+    {
+        // Every action entry point takes a binding (which only a snapshot's published output can produce), never an
+        // executable, a URL, arguments, start information or a process.
+        foreach (string name in new[] { nameof(PluginScheduler.CheckActionBinding), nameof(PluginScheduler.RequestActionRefreshAsync), nameof(PluginScheduler.HandOffUrlActionAsync), nameof(PluginScheduler.RunCommandActionAsync) })
+        {
+            MethodInfo method = Assert.Single(typeof(PluginScheduler).GetMethods(), candidate => candidate.Name == name);
+            Assert.Equal(typeof(OutputActionBinding), method.GetParameters()[0].ParameterType);
+            Assert.All(method.GetParameters(), parameter => Assert.Contains(parameter.ParameterType, new[] { typeof(OutputActionBinding), typeof(CancellationToken), typeof(TimeSpan?), typeof(UrlHandoff) }));
+        }
+
+        Type[] results = [typeof(OutputActionBinding), typeof(UrlActionResult), typeof(ValidatedUrl), typeof(CommandActionResult)];
+        foreach (Type type in results)
+        {
+            Assert.Empty(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+            Assert.All(type.GetProperties(), property => Assert.Null(property.SetMethod is { IsPublic: true } ? property.SetMethod : null));
+            Assert.All(type.GetProperties(), property => Assert.DoesNotContain(property.PropertyType, new[] { typeof(PluginOutput), typeof(PublishedPluginOutput), typeof(System.Diagnostics.ProcessStartInfo), typeof(System.Diagnostics.Process) }));
+        }
+
+        // A validated URL exists only as the argument of one handoff: nothing returns one that could be kept as a permission.
+        Assert.All(results.SelectMany(type => type.GetProperties()), property => Assert.NotEqual(typeof(ValidatedUrl), property.PropertyType));
+        Assert.DoesNotContain(Runtime.GetExportedTypes().SelectMany(type => type.GetMethods()), method => method.ReturnType == typeof(ValidatedUrl) || method.ReturnType == typeof(Task<ValidatedUrl>));
+
+        // A binding is created only from a scheduled plugin and one of its items; the publication itself stays internal.
+        MethodInfo create = Assert.Single(typeof(OutputActionBinding).GetMethods(BindingFlags.Public | BindingFlags.Static));
+        Assert.Equal([typeof(ScheduledPlugin), typeof(MenuItem)], create.GetParameters().Select(parameter => parameter.ParameterType));
+        Assert.False(typeof(OutputActionBinding).GetProperty("PublishedOutput", BindingFlags.Instance | BindingFlags.NonPublic)!.GetMethod!.IsPublic);
     }
 
     [Fact]

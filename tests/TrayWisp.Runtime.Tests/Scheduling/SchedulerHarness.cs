@@ -106,9 +106,16 @@ internal sealed class SchedulerHarness : IAsyncDisposable
         Ops.CheckGate?.Release();
         Ops.CheckResultGate?.Release();
         Ops.ApprovalCheckGate?.Release();
+        Ops.ApprovalResultGate?.Release();
+        Ops.CommandCheckGate?.Release();
         foreach (FakeRun run in Ops.ActiveRuns)
         {
             run.Complete(RunOutcome.Failed);
+        }
+
+        foreach (FakeCommand command in Ops.ActiveCommands)
+        {
+            command.Complete(CommandActionStatus.Failed);
         }
 
         await Scheduler.StopAsync(Token);

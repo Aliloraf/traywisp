@@ -27,6 +27,7 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
     private readonly HashSet<PluginId> _unsafe = [];
     private readonly List<FakeRun> _runs = [];
     private readonly List<FakeWatcher> _watchers = [];
+    private readonly List<FakeCommand> _commands = [];
     private int _activeRuns;
 
     public PluginRoot Root { get; } = root;
@@ -53,6 +54,12 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
     public Gate? CheckResultGate { get; set; }
 
     public Gate? ApprovalCheckGate { get; set; }
+
+    // Blocks an approval check after its decision has been made, before it is returned.
+    public Gate? ApprovalResultGate { get; set; }
+
+    // Blocks a command's launch-time trust check inside the engine, observing its token as the real check does.
+    public Gate? CommandCheckGate { get; set; }
 
     public Action<PluginApprovalIdentity>? BeforeApprovalCheck { get; set; }
 
@@ -98,6 +105,29 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
             }
         }
     }
+
+    // Command actions the fake engine launched (after its launch-time trust check approved them).
+    public IReadOnlyList<FakeCommand> Commands
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _commands];
+            }
+        }
+    }
+
+    public IReadOnlyList<FakeCommand> ActiveCommands => [.. Commands.Where(command => !command.IsCompleted)];
+
+    // Calls of RunCommandActionAsync, whether or not they launched anything.
+    public int CommandEngineCalls { get; private set; }
+
+    // Calls of RunCommandActionAsync that the launch-time trust check denied.
+    public int DeniedCommands { get; private set; }
+
+    // When set, every launched command completes at once with this status.
+    public Func<FakeCommand, CommandActionStatus?>? AutoCompleteCommand { get; set; }
 
     public IReadOnlyList<FakeWatcher> Watchers
     {
@@ -259,11 +289,15 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
         BeforeApprovalCheck?.Invoke(approval);
         ApprovalCheckGate?.Wait(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        PluginTrustDecision decision;
         lock (_lock)
         {
             ApprovalChecks++;
-            return Evaluate(approval.Key.Id, approval);
+            decision = Evaluate(approval.Key.Id, approval);
         }
+
+        ApprovalResultGate?.Wait(cancellationToken);
+        return decision;
     }
 
     public override Task<PluginExecutionResult> RunAsync(PluginRoot pluginRoot, PluginId id, PluginApprovalIdentity expectedApproval, CancellationToken cancellationToken)
@@ -316,6 +350,86 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
         }
 
         return run.Task;
+    }
+
+    // Models PluginExecutionService.RunCommandActionAsync: a launch-time check with the expected approval, then a "process"
+    // that stays active until the test completes it (or its cancellation is requested). Runs and commands share the
+    // concurrency counters, so an overlap of a run and an action of one plugin is observable.
+    public override Task<CommandActionOutcome> RunCommandActionAsync(PluginRoot pluginRoot, PluginId id, PluginApprovalIdentity expectedApproval, CommandAction action, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        TokenObserved?.Invoke("command", cancellationToken);
+        lock (_lock)
+        {
+            CommandEngineCalls++;
+        }
+
+        if (CommandCheckGate is not { } gate)
+        {
+            return LaunchCommand(id, expectedApproval, action, timeout, cancellationToken);
+        }
+
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    gate.Wait(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return Task.FromResult(new CommandActionOutcome { Status = CommandActionStatus.Cancelled });
+                }
+
+                return LaunchCommand(id, expectedApproval, action, timeout, cancellationToken);
+            },
+            CancellationToken.None);
+    }
+
+    private Task<CommandActionOutcome> LaunchCommand(PluginId id, PluginApprovalIdentity expectedApproval, CommandAction action, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        FakeCommand command;
+        lock (_lock)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromResult(new CommandActionOutcome { Status = CommandActionStatus.Cancelled });
+            }
+
+            PluginTrustDecision decision = Evaluate(id, expectedApproval);
+            if (!decision.IsApproved)
+            {
+                DeniedCommands++;
+                return Task.FromResult(new CommandActionOutcome { Status = CommandActionStatus.TrustDenied, TrustStatus = decision.Status });
+            }
+
+            command = new FakeCommand(this, id, action, decision.Approval!, timeout, cancellationToken);
+            _commands.Add(command);
+            _activeRuns++;
+            MaxConcurrentRuns = Math.Max(MaxConcurrentRuns, _activeRuns);
+            _activePerKey[id] = _activePerKey.GetValueOrDefault(id) + 1;
+            MaxConcurrentPerKey = Math.Max(MaxConcurrentPerKey, _activePerKey[id]);
+        }
+
+        if (RunsHonorCancellation)
+        {
+            cancellationToken.Register(() => command.Complete(CommandActionStatus.Cancelled));
+        }
+
+        if (AutoCompleteCommand?.Invoke(command) is { } status)
+        {
+            command.Complete(status);
+        }
+
+        return command.Task;
+    }
+
+    internal void CommandEnded(FakeCommand command)
+    {
+        lock (_lock)
+        {
+            _activeRuns--;
+            _activePerKey[command.Id]--;
+        }
     }
 
     public override IDisposable? CreateWatcher(PluginRoot pluginRoot, Action<WatcherNotification> sink, out string? problem)
@@ -484,6 +598,51 @@ internal sealed class FakeRun
             _owner.RunEnded(this);
             _result.SetResult(result);
         }
+    }
+}
+
+// One launched command action. The test decides how it ends.
+internal sealed class FakeCommand(FakeSchedulerOperations owner, PluginId id, CommandAction action, PluginApprovalIdentity approval, TimeSpan timeout, CancellationToken token)
+{
+    private readonly TaskCompletionSource<CommandActionOutcome> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _completed;
+
+    public PluginId Id { get; } = id;
+
+    public CommandAction Action { get; } = action;
+
+    public PluginApprovalIdentity Approval { get; } = approval;
+
+    public TimeSpan Timeout { get; } = timeout;
+
+    public CancellationToken Token { get; } = token;
+
+    public Task<CommandActionOutcome> Task => _result.Task;
+
+    public bool IsCompleted => Volatile.Read(ref _completed) != 0;
+
+    public void Complete(CommandActionStatus status)
+    {
+        if (Interlocked.Exchange(ref _completed, 1) != 0)
+        {
+            return;
+        }
+
+        owner.CommandEnded(this);
+        ProcessCleanupStatus cleanup = status switch
+        {
+            CommandActionStatus.CleanupIncomplete => ProcessCleanupStatus.Incomplete,
+            CommandActionStatus.Succeeded or CommandActionStatus.NonZeroExitCode => ProcessCleanupStatus.Exited,
+            _ => ProcessCleanupStatus.Terminated,
+        };
+        _result.SetResult(new CommandActionOutcome
+        {
+            Status = status,
+            TrustStatus = PluginTrustStatus.Approved,
+            ExecutablePath = Action.Executable,
+            ExitCode = status == CommandActionStatus.Succeeded ? 0 : status == CommandActionStatus.NonZeroExitCode ? 3 : null,
+            Cleanup = new PluginProcessCleanup(cleanup, cleanup != ProcessCleanupStatus.Incomplete, jobObjectAssigned: true, cleanup == ProcessCleanupStatus.Incomplete ? null : 0),
+        });
     }
 }
 

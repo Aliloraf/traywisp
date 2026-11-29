@@ -1,4 +1,5 @@
 using Microsoft.Win32.SafeHandles;
+using TrayWisp.Core.Output;
 using TrayWisp.Core.Plugins;
 using TrayWisp.Core.Scheduling;
 using TrayWisp.Core.Trust;
@@ -62,6 +63,10 @@ internal abstract class SchedulerOperations
 
     // Starts watching the root recursively. Returns null (with the reason) when watching is not possible.
     public abstract IDisposable? CreateWatcher(PluginRoot root, Action<WatcherNotification> sink, out string? problem);
+
+    // PluginExecutionService.RunCommandActionAsync: validates the action's executable, makes the authoritative launch-time
+    // trust check of the producing plugin with the expected approval, and runs the program under that check's lease.
+    public abstract Task<CommandActionOutcome> RunCommandActionAsync(PluginRoot root, PluginId id, PluginApprovalIdentity expectedApproval, CommandAction action, TimeSpan timeout, CancellationToken cancellationToken);
 }
 
 internal sealed class ProductionSchedulerOperations(PluginExecutionService execution, PluginRunOptions? runOptions) : SchedulerOperations
@@ -105,6 +110,9 @@ internal sealed class ProductionSchedulerOperations(PluginExecutionService execu
 
     public override IDisposable? CreateWatcher(PluginRoot root, Action<WatcherNotification> sink, out string? problem) =>
         PluginRootWatcher.TryCreate(root.Value, sink, out problem);
+
+    public override Task<CommandActionOutcome> RunCommandActionAsync(PluginRoot root, PluginId id, PluginApprovalIdentity expectedApproval, CommandAction action, TimeSpan timeout, CancellationToken cancellationToken) =>
+        execution.RunCommandActionAsync(root.Value, id, expectedApproval, action, timeout, cancellationToken);
 
     private static SchedulerDiagnostic RootProblem(PluginRoot root, string reason) =>
         new(

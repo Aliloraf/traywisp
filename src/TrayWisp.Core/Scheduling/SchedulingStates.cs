@@ -168,6 +168,22 @@ public enum RefreshRequestStatus
 
     /// <summary>The scheduler launches nothing more (its cleanup registry is full, or it faulted).</summary>
     ExecutionHalted,
+
+    /// <summary>
+    /// A refresh requested by an output action (see <c>PluginScheduler.RequestActionRefreshAsync</c>) was bound to output that is
+    /// no longer the plugin's current published output, or to a lifecycle or approval that has since changed. Nothing was
+    /// requested.
+    /// </summary>
+    Stale,
+
+    /// <summary>
+    /// The authoritative trust check of a refresh requested by an output action did not approve exactly the approval its
+    /// output was published under (revoked, approved again, changed, unavailable). Nothing was requested.
+    /// </summary>
+    TrustDenied,
+
+    /// <summary>A refresh requested by an output action was cancelled before it was enqueued. Nothing was requested.</summary>
+    Cancelled,
 }
 
 /// <summary>The outcome of a host command for one plugin, such as enabling, disabling or a trust notification.</summary>

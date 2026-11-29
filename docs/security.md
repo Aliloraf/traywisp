@@ -1,6 +1,6 @@
 # Security model
 
-TrayWisp's core job is to run scripts on your behalf, so its security model has to be stated plainly. This document describes the trust model, the discovery, output parsing, approval and execution safeguards that are **implemented**, and the safeguards that are still **planned**. **As of Phase 6, TrayWisp discovers plugin files, reads their metadata, parses plugin output text, records explicit approvals with an authoritative trust check, has an execution engine that runs an approved plugin under that check, and has a scheduler that refreshes approved plugins through that engine and reacts to changes. The `traywisp` command line exposes discovery, inspection, approval, revocation, trust checks, single runs through the engine, output validation and host diagnostics, and keeps a bounded local run history. No tray or desktop host runs plugins yet, and TrayWisp never acts on plugin output.** [Plugin discovery](#plugin-discovery-implemented), [Output parsing](#output-parsing-implemented), [Plugin approval](#plugin-approval-implemented), [Plugin execution](#plugin-execution-implemented), [Scheduling and hot reload](#scheduling-and-hot-reload-implemented), [Command-line interface](#command-line-interface-implemented) and [Diagnostics storage](#diagnostics-storage-implemented) describe implemented controls. Everything under [Planned safeguards](#planned-safeguards) is not implemented yet. They are design commitments that later phases (see [roadmap.md](roadmap.md)) must meet or explicitly revise.
+TrayWisp's core job is to run scripts on your behalf, so its security model has to be stated plainly. This document describes the trust model, the discovery, output parsing, approval and execution safeguards that are **implemented**, and the safeguards that are still **planned**. **As of Phase 7, TrayWisp discovers plugin files, reads their metadata, parses plugin output text, records explicit approvals with an authoritative trust check, has an execution engine that runs an approved plugin under that check, and has a scheduler that refreshes approved plugins through that engine and reacts to changes. The `traywisp` command line exposes discovery, inspection, approval, revocation, trust checks, single runs through the engine, output validation and host diagnostics, and keeps a bounded local run history. A desktop tray host runs the scheduler and shows plugin output in the notification area, and carries out output-driven actions (refreshes, links, programs) only after an explicit click, a current binding to the exact output that produced them, an authoritative trust check and, for links and programs, a confirmation.** [Plugin discovery](#plugin-discovery-implemented), [Output parsing](#output-parsing-implemented), [Plugin approval](#plugin-approval-implemented), [Plugin execution](#plugin-execution-implemented), [Scheduling and hot reload](#scheduling-and-hot-reload-implemented), [Command-line interface](#command-line-interface-implemented), [Diagnostics storage](#diagnostics-storage-implemented), [Desktop tray host](#desktop-tray-host-implemented) and [Output-driven actions](#output-driven-actions-implemented) describe implemented controls. Everything under [Planned safeguards](#planned-safeguards) is not implemented yet. They are design commitments that later phases (see [roadmap.md](roadmap.md)) must meet or explicitly revise.
 
 To report a vulnerability, see [SECURITY.md](../SECURITY.md).
 
@@ -57,7 +57,7 @@ Limitations. These checks are **not a complete security boundary**:
 The output parser (Phase 2, specified in [output-protocol.md](output-protocol.md)) treats plugin output as untrusted data, even from an approved plugin:
 
 - **Inert.** Parsing never evaluates, expands or executes anything, and never touches the file system, network, clock or environment. `CoreIsolationTests` checks the compiled Core assembly for such references.
-- **Actions are requests, not permissions.** A command is an executable plus an explicit argument list, never a shell command line. `shell` and `bash` are just names for the executable. URLs are limited to `http` and `https`. `refresh` only ever means the producing plugin. Nothing is resolved, checked for existence, opened or launched. Every action must pass the [trust checks](#trust-checks-on-every-execution-path) and execution safeguards when it is activated (planned, Phase 7).
+- **Actions are requests, not permissions.** A command is an executable plus an explicit argument list, never a shell command line. `shell` and `bash` are just names for the executable. URLs are limited to `http` and `https`. `refresh` only ever means the producing plugin. Nothing is resolved, checked for existence, opened or launched. Every action must pass the [trust checks](#trust-checks-on-every-execution-path) and execution safeguards when it is activated (implemented in Phase 7, see [Output-driven actions](#output-driven-actions-implemented)).
 - **Fail closed.** Malformed syntax, duplicated or conflicting action parameters, unknown parameters on action lines and unsupported behavioural parameters (`alternate`, `key`, `webview`, …) suppress the whole action, including its refresh request. A parsed action is never partial. An invalid `disabled` value disables the item. A disabled item or an item with a submenu exposes no action.
 - **Bounded.** Input length, lines, line length, titles, menu nodes, depth, parameters, value length, arguments and diagnostics are capped. Output that exceeds a global cap, including a single over-long physical line, exposes no menu and no action. Problems confined to one item or parameter only drop that item, ignore those parameters or suppress that action. Processing is linear and uses no regular expressions.
 - **Incomplete output exposes nothing.** A cut can leave syntactically valid but different values (`param1=document.txt` cut to `param1=doc`), and the parser cannot detect this. A caller that passes `isTruncated: true` gets a failed result (`TW405`) with no menu and no action. The parser never infers truncation, for example from a missing final line feed, so the execution engine reports every incomplete capture and never passes truncated stdout as complete input.
@@ -97,7 +97,7 @@ Limitations (details in [trust-model.md](trust-model.md#security-guarantees-and-
 
 ## Plugin execution (implemented)
 
-The execution engine (Phase 4, specified in [execution-engine.md](execution-engine.md)) is the only code that starts plugins. The scheduler (Phase 5) and `traywisp run` (Phase 6) call it; no tray does yet.
+The execution engine (Phase 4, specified in [execution-engine.md](execution-engine.md)) is the only code that starts plugins. The scheduler (Phase 5), `traywisp run` (Phase 6) and the tray host's command actions (Phase 7, through an internal entry point that keeps the same lease rule) call it.
 
 ### Trust checks on every execution path
 
@@ -106,14 +106,14 @@ The execution engine (Phase 4, specified in [execution-engine.md](execution-engi
 - The internal process runner requires the lease that only an approved check produces. No public member exposes processes, start information, command lines or interpreter arguments. There are no overrides or force-run flags.
 - The engine uses the host's long-lived `PluginTrustService`, so unsaved invalidations keep being enforced.
 
-Scheduled runs and hot reload (Phase 5) go through this engine, with the approval generation each run was selected under (see [Scheduling and hot reload](#scheduling-and-hot-reload-implemented)), and so do CLI runs (Phase 6, see [Command-line interface](#command-line-interface-implemented)). *Planned:* manual runs from the tray or management interface must go through it as well (Phases 7 and 8). Output-driven actions must be checked with `CheckTrust(approvalIdentity)` when activated. If an override is ever added, for example a one-off CLI run of an unapproved plugin, it must be an explicit per-invocation user action and be recorded in diagnostics. Disabling or revoking a plugin must cancel its in-flight runs; the engine supports cancellation, the host must request it.
+Scheduled runs and hot reload (Phase 5) go through this engine, with the approval generation each run was selected under (see [Scheduling and hot reload](#scheduling-and-hot-reload-implemented)), and so do CLI runs (Phase 6, see [Command-line interface](#command-line-interface-implemented)). Manual and action refreshes from the tray go through the scheduler and therefore through it (Phase 7); the management interface must too (Phase 8). Output-driven actions are checked with the producing output's approval identity when activated ([Output-driven actions](#output-driven-actions-implemented)). If an override is ever added, for example a one-off CLI run of an unapproved plugin, it must be an explicit per-invocation user action and be recorded in diagnostics. Disabling or revoking a plugin must cancel its in-flight runs; the engine supports cancellation, the host must request it.
 
 ### Process launch: explicit arguments, not shell command strings
 
 These are two different things, and TrayWisp only does the first:
 
 - **Launching an interpreter directly with explicit arguments.** TrayWisp starts the interpreter executable, such as `pwsh.exe` or `python.exe`, by its fully qualified path, and passes fixed options and the script path as separate arguments (`ProcessStartInfo.ArgumentList`, `UseShellExecute = false`). There is no `cmd.exe`, no PowerShell `-Command` string, no `-ExecutionPolicy Bypass` and no string concatenation. Spaces, quotes and characters such as `&` or `|` in paths are therefore not interpreted by a shell (tested with the argument vector the child actually receives).
-- **Evaluating shell command strings.** Passing a constructed string to `cmd.exe /c`, `powershell -Command` or `sh -c` makes the shell parse it, so any untrusted fragment becomes code. TrayWisp does not do this for plugin launches, and will not for output-driven actions.
+- **Evaluating shell command strings.** Passing a constructed string to `cmd.exe /c`, `powershell -Command` or `sh -c` makes the shell parse it, so any untrusted fragment becomes code. TrayWisp does not do this for plugin launches or for output-driven actions.
 
 Caveats:
 
@@ -216,18 +216,36 @@ The run history (Phase 6, specified in [diagnostics.md](diagnostics.md)):
 - **Safe storage.** Its own lock file (never the approval store's), atomic same-directory replacement, and the trust store's path rules (no links, aliases, remote or case-sensitive directories; single-link regular files).
 - **Never an authorization.** A record never permits or blocks a run, and a failed write never changes a run's result or exposes withheld output.
 
-## Planned safeguards
+## Desktop tray host (implemented)
 
-### Output-driven actions
+The tray host (Phase 7, specified in [desktop-tray.md](desktop-tray.md)) is an orchestration and presentation layer and adds no execution or trust path of its own:
 
-The SwiftBar/xbar text format lets output lines define actions, such as running a program with parameters or opening a URL when a menu item is clicked. The planned rules:
+- **One scheduler, one trust service.** It validates its whole configuration first (unsafe folders fail closed; nothing is created), then builds one trust service, one execution service and one scheduler, so every run and every action is checked by the same long-lived trust service. It never creates a second scheduler, watcher, timer or trust cache, never calls the engine for refreshes, and never treats snapshot data (including observed approvals and published output) as authorization. Scheduler faults and halts fail closed.
+- **No automatic activation.** Rendering, opening a menu, new output, title changes, Explorer restarts and metadata never activate anything.
+- **Untrusted text.** Plugin text reaches only plain-text properties; invisible, reordering and control characters are escaped for identities, paths, URLs and arguments; menu mnemonics are escaped; TrayWisp's own controls are drawn distinctly (glyph, bold) and never produced from output. Lookalike characters are not detected.
+- **No plugin images.** Icons are drawn in code; nothing is loaded from plugins, metadata, files or URLs.
+- **Single instance per user and session**, without IPC.
+- **Bounded:** 64 plugin icons, lazily built and bounded menus, at most four windows, 127-character tooltips, at most one queued UI delivery, 64 in-memory host diagnostics, one action at a time.
+- **Honest shutdown:** one bounded shutdown; cancellation is signalled before any native teardown, and no failed native step can prevent it; outstanding work, unconfirmed cleanup, failed steps and a URL handoff that has not returned (which cannot be cancelled) are reported and give exit code 9.
+- **No persistence of actions or output:** the tray writes no run history, and URLs, arguments, output and standard error are never stored. No telemetry.
 
-- Actions are parsed into structured data: a program and an argument list, or a URL (implemented in Phase 2, see [Output parsing](#output-parsing-implemented)).
-- Program actions are launched directly with explicit arguments. TrayWisp never joins them into a command string. If a plugin names a shell as the program, for example `cmd.exe` with `/c`, that shell will interpret its arguments. That is the plugin's own request, within the plugin's trust, and TrayWisp displays it as such.
-- Trust checks apply when the action is activated (see [Trust checks on every execution path](#trust-checks-on-every-execution-path)).
-- URL actions are restricted to an allow-list of schemes, initially `http` and `https`. The parser already rejects every other scheme.
-- The interface and diagnostics show the exact program and arguments, or the URL, behind each action.
+Limitations: Windows controls icon placement and overflow; `NotifyIcon` does not report registration failures; the single-instance lock does not coordinate CLI runs; the shell-dependent behaviour has not been verified manually yet (see [desktop-tray.md](desktop-tray.md#verification-status)).
+
+## Output-driven actions (implemented)
+
+The SwiftBar/xbar text format lets output lines define actions, such as running a program with parameters or opening a URL when a menu item is clicked. The rules (Phase 7, specified in [output-actions.md](output-actions.md)):
+
+- **Requests, not permissions.** Actions are parsed into inert data (Phase 2). Carrying one out needs an explicit click and a binding to the exact published output, run, approval identity, lifecycle revision and menu item that produced it, checked against the scheduler's current state under its lock. Outdated menus (new output, revocation, reapproval, content change, disabling, removal) are rejected; changes of other plugins do not affect a binding.
+- **Authoritative trust check at activation**, with the approval the output was published under: `CheckTrust(approval)` after the confirmation for URLs, on the thread of the handoff and immediately before it; the launch-time check with that approval (and its lease) for programs; for refreshes, `CheckTrust(approval)` when the entry is used (or when the external action it follows has ended) and the refresh run's own launch-time check. A denial invalidates the plugin's state at once. A confirmation is never remembered and is not approval.
+- **Refreshes** only of the producing plugin, through the scheduler, enqueued atomically with a binding check after the authoritative one, never after a cancelled action, never surviving an invalidation into another approval generation.
+- **URLs** only `http`/`https`, without user information, checked again from `Uri.OriginalString` and handed off exactly (never decoded or rewritten) to the registered handler after a confirmation that shows the exact URL. `ShellExecute` is used only for such URLs.
+- **Programs** only by an explicit, fully qualified local `.exe` path outside the plugin folder (no `PATH`, scripts, aliases, environment expansion or `terminal=true`), validated without being run, launched directly with `ArgumentList` and no shell after a confirmation that shows the program and every argument separately, supervised by the engine's job-object cleanup with a 30-second limit, its output discarded and never parsed. If a plugin names a shell, that shell interprets its arguments: the plugin's request, within its trust. Validating a path and a PE header does not authenticate a program.
+- **Concurrency and cleanup.** One action at a time per host; a program holds the plugin and one execution slot like a run (no overlap, global limit kept); an unconfirmed cleanup blocks the plugin, keeps its slot for the scheduler's lifetime and disables further programs in the host.
 - If a plugin copies untrusted data, such as API responses, into its action parameters, TrayWisp cannot tell. That is the plugin author's responsibility.
+
+Remaining races: between a URL's final check and its handoff (one operation, but not atomic), and between a program file's validation and its launch (the program file is not held), as documented in [output-actions.md](output-actions.md#remaining-races).
+
+## Planned safeguards
 
 ### Plugin directory
 

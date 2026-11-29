@@ -23,8 +23,9 @@ namespace TrayWisp.Runtime.Scheduling;
 /// instance only, not across scheduler instances or processes. A host uses one scheduler per plugin root and one
 /// long-lived trust service.</para>
 /// <para><b>Threading.</b> All public members are thread-safe and never block on file system, trust store or process
-/// work: that runs on background tasks. No consumer code is ever called by the scheduler; consumers read
-/// <see cref="Snapshot"/> and wait with <see cref="WaitForChangeAsync"/>.</para>
+/// work: that runs on background tasks. Consumers read <see cref="Snapshot"/> and wait with
+/// <see cref="WaitForChangeAsync"/>; the only consumer code the scheduler calls is the handoff passed to
+/// <see cref="HandOffUrlActionAsync"/>, on that operation's background thread and never under the lock.</para>
 /// </remarks>
 public sealed partial class PluginScheduler : IAsyncDisposable
 {
@@ -691,10 +692,18 @@ public sealed partial class PluginScheduler : IAsyncDisposable
 
         if (entry.ManualPending)
         {
+            // A host request is not bound to an approval: merged with a pending action refresh, it lifts that binding.
+            if (entry.ManualExpectedApproval is not null)
+            {
+                entry.ManualExpectedApproval = null;
+                MarkChanged(entry);
+            }
+
             return RefreshRequestStatus.Coalesced;
         }
 
         entry.ManualPending = true;
+        entry.ManualExpectedApproval = null;
         entry.ManualRequestedTimestamp = Now();
         MarkChanged(entry);
         return RefreshRequestStatus.Accepted;
@@ -1005,8 +1014,9 @@ public sealed partial class PluginScheduler : IAsyncDisposable
         // with a next refresh time, so a snapshot never implies that execution will continue.
         bool live = _lifecycle == SchedulerLifecycle.Running && !_executionHalted;
         PluginEligibility eligibility = Eligibility(entry);
-        PluginActivity activity = _active.TryGetValue(entry.Id, out Attempt? attempt) && ReferenceEquals(attempt.Entry, entry)
-            ? (attempt.CancelRequested ? PluginActivity.Cancelling : PluginActivity.Running)
+        bool attached = _active.TryGetValue(entry.Id, out Attempt? attempt) && ReferenceEquals(attempt.Entry, entry);
+        PluginActivity activity = attached
+            ? (attempt!.CancelRequested ? PluginActivity.Cancelling : PluginActivity.Running)
             : entry.Queued && live ? PluginActivity.Queued : PluginActivity.None;
         return new ScheduledPlugin(
             entry.Descriptor,
@@ -1023,7 +1033,8 @@ public sealed partial class PluginScheduler : IAsyncDisposable
             entry.ConsecutiveFailures,
             entry.LastRun,
             IsPublishable(entry) ? entry.Output : null,
-            entry.Revision);
+            entry.Revision,
+            attached && attempt!.Kind == AttemptKind.CommandAction);
     }
 
     private bool IsTracked(PluginEntry entry) => _plugins.TryGetValue(entry.Id, out PluginEntry? current) && ReferenceEquals(current, entry);

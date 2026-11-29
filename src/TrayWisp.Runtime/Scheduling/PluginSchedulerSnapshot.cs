@@ -143,7 +143,8 @@ public sealed class ScheduledPlugin
         int consecutiveFailures,
         PluginRunSummary? lastRun,
         PublishedPluginOutput? output,
-        long lifecycleRevision)
+        long lifecycleRevision,
+        bool actionRunning = false)
     {
         Descriptor = descriptor;
         Status = status;
@@ -160,6 +161,7 @@ public sealed class ScheduledPlugin
         LastRun = lastRun;
         Output = output;
         LifecycleRevision = lifecycleRevision;
+        ActionRunning = actionRunning;
     }
 
     /// <summary>The plugin's identity.</summary>
@@ -225,9 +227,17 @@ public sealed class ScheduledPlugin
 
     /// <summary>
     /// Increases whenever the plugin's state is invalidated (trust change, content change, disabling) or suspended with
-    /// its runs cancelled (root unavailable or replaced).
+    /// its runs cancelled (root unavailable or replaced). Counted per tracked entry: it starts again from zero when a removed
+    /// plugin is discovered again, so it does not identify a lifecycle on its own.
     /// </summary>
     public long LifecycleRevision { get; }
+
+    /// <summary>
+    /// <see langword="true"/> when the active work counted in <see cref="Activity"/> is a command action of this plugin's
+    /// output (<see cref="PluginScheduler.RunCommandActionAsync"/>) rather than a run of the plugin. It holds the plugin's
+    /// identity and one execution slot exactly like a run.
+    /// </summary>
+    public bool ActionRunning { get; }
 }
 
 /// <summary>

@@ -371,16 +371,45 @@ public sealed class ProcessExecutionTests : IDisposable
         ExecutionTestEnvironment.AssertExited(pid, TimeSpan.FromSeconds(1));
     }
 
+    // Replaces ImmediateExitsRaceTheTimeoutDeterministically, which required every one of 15 real processes to be created,
+    // scheduled, run and reaped within one second: a property of the machine's load, not of TrayWisp. What this establishes
+    // is that process exit, the end of both streams and cleanup are observed for every immediately exiting process, however
+    // they interleave. Which event wins around a deadline is established by RunArbiterTests with a manual clock, and that the
+    // deadline is enforced by the timeout tests here, whose processes never end by themselves.
     [Fact]
-    public async Task ImmediateExitsRaceTheTimeoutDeterministically()
+    public async Task RepeatedImmediateExitsAreAllObservedAsCompletionsWithinAGenerousDeadline()
     {
         _env.Approved("a.ps1", "out Title");
         PluginExecutionService service = _env.Service();
         for (int i = 0; i < 15; i++)
         {
-            PluginExecutionResult result = await _env.RunAsync(service, "a.ps1", TimeSpan.FromSeconds(1));
+            PluginExecutionResult result = await _env.RunAsync(service, "a.ps1", PluginExecutionOptions.MaxTimeout);
             Assert.Equal(PluginExecutionStatus.Succeeded, result.Status);
+            Assert.Equal(ExecutionTerminationReason.None, result.TerminationReason);
+            Assert.Equal(0, result.ExitCode);
+            Assert.True(result.StandardOutputComplete);
+            Assert.Equal(ProcessCleanupStatus.Exited, result.Cleanup.Status);
+            Assert.True(result.Cleanup.RootExitConfirmed);
         }
+
+        Assert.Equal(15, _env.ProcessStarts);
+    }
+
+    // The production minimum, without test hooks: enforced on a real process that would otherwise run for a minute.
+    [Fact]
+    public async Task TheMinimumSupportedTimeoutIsEnforcedOnARealProcess()
+    {
+        _env.Approved("a.ps1", "sleep 60000");
+        var watch = Stopwatch.StartNew();
+
+        PluginExecutionResult result = await _env.RunAsync(_env.Service(), "a.ps1", PluginExecutionOptions.MinTimeout);
+
+        Assert.Equal(PluginExecutionStatus.TimedOut, result.Status);
+        Assert.Equal(ExecutionTerminationReason.Timeout, result.TerminationReason);
+        Assert.Equal(ProcessCleanupStatus.Terminated, result.Cleanup.Status);
+        Assert.True(result.Elapsed >= PluginExecutionOptions.MinTimeout);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30));
+        Assert.Null(result.Output);
     }
 
     [Fact]

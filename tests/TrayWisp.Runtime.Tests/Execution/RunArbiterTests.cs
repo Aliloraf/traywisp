@@ -67,6 +67,69 @@ public sealed class RunArbiterTests
         Assert.Equal(RunEvent.Timeout, arbiter.TryDecide());
     }
 
+    [Theory]
+    [InlineData(-1, "Completion")]
+    [InlineData(0, "Timeout")]
+    [InlineData(1, "Timeout")]
+    public void ACompletionOneTickAroundTheDeadlineIsDecidedByItsRecordedTime(long ticksAfterDeadline, string expected)
+    {
+        foreach (TimeSpan delay in new[] { TimeSpan.Zero, TimeSpan.FromHours(1) })
+        {
+            RunArbiter arbiter = Arbiter();
+            _clock.Advance(Timeout + TimeSpan.FromTicks(ticksAfterDeadline));
+            Complete(arbiter);
+
+            // The supervisor resumes at once, or an hour later: the same decision.
+            _clock.Advance(delay);
+            Assert.Equal(Enum.Parse<RunEvent>(expected), arbiter.TryDecide());
+        }
+    }
+
+    [Theory]
+    [InlineData("exit")]
+    [InlineData("output")]
+    [InlineData("error")]
+    public void TheLastObservedPartDecidesWhenARunCompleted(string last)
+    {
+        RunArbiter arbiter = Arbiter();
+        Action[] early = [.. new (string Name, Action Record)[] { ("exit", arbiter.RecordExit), ("output", arbiter.RecordOutputEnd), ("error", arbiter.RecordErrorEnd) }.Where(part => part.Name != last).Select(part => part.Record)];
+        Array.ForEach(early, record => record());
+        Assert.False(arbiter.Decisive.IsCompleted);
+
+        // Two parts in time do not make a completion; the third comes one tick too late.
+        _clock.Advance(Timeout);
+        (last == "exit" ? arbiter.RecordExit : last == "output" ? arbiter.RecordOutputEnd : (Action)arbiter.RecordErrorEnd)();
+        Assert.Equal(RunEvent.Timeout, arbiter.TryDecide());
+    }
+
+    [Theory]
+    [InlineData(1, 2, "Completion")]
+    [InlineData(2, 1, "Cancellation")]
+    [InlineData(1, 1, "Cancellation")]
+    [InlineData(11, 12, "Timeout")]
+    [InlineData(12, 11, "Timeout")]
+    public void CompletionAndCancellationAreOrderedByTheirRecordedTimesHoweverLateTheDecision(int completionSecond, int cancellationSecond, string expected)
+    {
+        RunArbiter arbiter = Arbiter();
+        for (int second = 1; second <= 12; second++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            if (second == cancellationSecond)
+            {
+                arbiter.Record(RunEvent.Cancellation);
+            }
+
+            if (second == completionSecond)
+            {
+                Complete(arbiter);
+            }
+        }
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(Enum.Parse<RunEvent>(expected), arbiter.TryDecide());
+        Assert.Equal(Enum.Parse<RunEvent>(expected), arbiter.TryDecide());
+    }
+
     [Fact]
     public void CancellationBeforeCompletionIsNotLostWhenCompletionFollows()
     {
