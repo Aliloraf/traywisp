@@ -1,15 +1,15 @@
 # Architecture
 
-This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 8, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host, output-driven actions and the plugin management window are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area. Nothing displays persistent text (the status bar is planned).
+This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 9, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host, output-driven actions, the plugin management window and the status bar are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area and, if enabled, as persistent text in a floating status bar.
 
 ## Projects
 
 | Project | Target | Output | Purpose |
 | --- | --- | --- | --- |
-| `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text output parsing, trust models and policy, execution statuses, diagnostics and output decoding (implemented). No file system, process, network, clock or environment access. |
-| `TrayWisp.Runtime` | `net10.0` | Class library | Plugin discovery, plugin trust and the approval store, the execution engine, scheduling and hot reload, the run history and read-only host checks (implemented). |
+| `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text output parsing, trust models and policy, execution statuses, diagnostics and output decoding, and the status bar's settings model and pure policies (implemented). No file system, process, network, clock or environment access. |
+| `TrayWisp.Runtime` | `net10.0` | Class library | Plugin discovery, plugin trust and the approval store, the execution engine, scheduling and hot reload, the run history, read-only host checks, and the preference and status bar stores (implemented). |
 | `TrayWisp.Cli` | `net10.0` | `traywisp.exe` | Command-line interface (implemented): `list`, `inspect`, `approve`, `revoke`, `status`, `run`, `validate-output`, `doctor`, `logs`, help and version. See [cli.md](cli.md). |
-| `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)) with the plugin management window (implemented, see [plugin-management.md](plugin-management.md)). Planned: customizable status bar. |
+| `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)) with the plugin management window (implemented, see [plugin-management.md](plugin-management.md)) and the status bar (implemented, see [status-bar.md](status-bar.md)). |
 | `TrayWisp.Core.Tests` | `net10.0` | xUnit v3 test app | Tests for Core. |
 | `TrayWisp.Runtime.Tests` | `net10.0` | xUnit v3 test app | Tests for Runtime. |
 | `TrayWisp.Cli.Tests` | `net10.0` | xUnit v3 test app | Tests for the CLI: in-process through its internals, and process-level with the built `traywisp.exe`, which is copied next to the tests. References the CLI, Runtime and the test helper. |
@@ -303,6 +303,29 @@ The design of [plugin-management.md](plugin-management.md):
 - **Disable first, then save; save first, then enable.** Either order fails towards not running.
 - **Identity, not position.** Selection, operations and results carry the `PluginId` they began with.
 
+## Status bar (implemented)
+
+Phase 9 adds an optional floating bar; see [status-bar.md](status-bar.md).
+
+```text
+TrayHost
+  ├─ SnapshotObserver ► Apply(snapshot) ► StatusBarController.Apply
+  ├─ ActionCoordinator ◄── OnCommand ◄── bar titles and menus (the same commands as the tray's)
+  └─ StatusBarController (UI thread): settings in force, one window per monitor, one open menu, one settings window
+       ├─ BarPresenter (pure): snapshot + settings ► BarView (shared by every window)
+       ├─ Core.StatusBar (pure): validation, layout, monitor selection, geometry, fullscreen rule
+       ├─ IStatusBarStore ► StatusBarStore (thread pool, one operation)
+       └─ IBarPlatform / IBarWindow ► WpfBarPlatform, BarWindow, BarMenu, DisplayObserver, DisplayListener; fakes in tests
+```
+
+- **Another surface, not another engine.** The bar receives the snapshots the host already delivers and returns the host's own commands. It has no scheduler, observer, trust service, output cache or coordinator.
+- **One view for all windows.** What is shown does not depend on a monitor; a window only measures and arranges it.
+- **Pixels outside, units inside.** Frames are physical pixels computed in one pure function; WPF content is device-independent. The process is per-monitor DPI aware (`app.manifest`).
+- **Nothing reserved, nothing to restore.** Without an app bar, no state remains outside the process.
+- **Stored before applied, and reported separately.** Settings take effect after they were saved; what is actually shown is said as it is.
+- **Visible only at its place.** A window is shown only while its frame is the one it was given, checked before and after showing it; otherwise it stays owned and hidden. Attempts are bounded, and only a change of displays or settings starts new ones.
+- **Owned until confirmed ended.** Windows and the one menu are given up only when their end is confirmed. A menu is identified by an object that its callbacks carry, so a late callback can neither act for nor affect another menu.
+
 ## Planned component responsibilities
 
 Nothing in this section is implemented. It records the intended direction so that early decisions stay consistent with it. Phase numbers refer to [roadmap.md](roadmap.md).
@@ -313,9 +336,6 @@ Nothing in this section is implemented. It records the intended direction so tha
 
 **Runtime**
 - Recording scheduled runs in the run history, when a long-lived host uses the scheduler (the CLI records its runs since Phase 6; the scheduler keeps its run summaries in memory only).
-
-**Desktop**
-- Customizable status bar for persistent text widgets (Phase 9, see the next section).
 
 The CLI launches plugins only through `PluginExecutionService`, and so does the desktop host (scheduled, manual and action refreshes through `PluginScheduler`, which uses it; command actions through the engine's internal action entry point under a launch-time check), so no execution path, whether scheduled, manual, CLI or an output-driven action, can bypass the trust check. The [security model](security.md) describes the checks and their limits.
 
@@ -333,10 +353,10 @@ Other constraints:
 - On Windows 11, new tray icons go into the overflow flyout by default. Only the user can choose to show an icon on the taskbar, and there is no supported API for an app to do it.
 - Taskbar desk bands, the old way to put custom content in the taskbar, are not supported on Windows 11.
 
-So persistent text widgets need a **separate display surface**. TrayWisp plans an optional, customizable status bar for this (Phase 9). Whether it registers as an application desktop toolbar ("app bar") or floats as a top-most window is undecided. In the tray, TrayWisp offers an icon, a tooltip and a menu, not persistent text (implemented in Phase 7).
+So persistent text widgets need a **separate display surface**. TrayWisp has an optional, customizable status bar for this (Phase 9): a floating window, not an application desktop toolbar ("app bar"), see [status-bar.md](status-bar.md#a-floating-window-not-an-app-bar). In the tray, TrayWisp offers an icon, a tooltip and a menu, not persistent text (implemented in Phase 7).
 
 ## Open design questions
 
 - **Race-free job assignment.** Phase 4 assigns each plugin process to a job object after `Process.Start` (see [execution-engine.md](execution-engine.md#windows-job-objects)). Creating processes inside the job from the start would need a native launcher; whether that is worth its complexity is undecided.
-- **Status bar surface type:** app bar or floating window, and how it behaves with multiple monitors (Phase 9).
+- **Reserved screen space for the status bar:** an app bar needs shell integration that must be verified on a desktop; deferred in Phase 9.
 - **Interaction between the CLI and a running desktop instance**, if any.

@@ -12,6 +12,9 @@ public sealed class OutputFixtureTests
     [Theory]
     [InlineData("clock.1m.ps1", "14:05", new[] { "Thursday 26 November 2026", "Week 48" })]
     [InlineData("day-progress.10m.py", "58% of today", new[] { "9 h 59 min left" })]
+    [InlineData("cpu.1m.py", "CPU 23%", new[] { "Logical processors: 16" })]
+    [InlineData("memory.1m.py", "RAM 61%", new[] { "In use: 9.8 GiB", "Total: 15.9 GiB" })]
+    [InlineData("battery.5m.py", "Battery 81%", new[] { "On battery" })]
     [InlineData("hello.js", "Good afternoon", new[] { "This is an example TrayWisp plugin." })]
     public void ExamplePluginOutputIsAcceptedWithoutDiagnostics(string plugin, string title, string[] items)
     {

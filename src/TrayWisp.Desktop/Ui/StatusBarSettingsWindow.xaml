@@ -1,0 +1,236 @@
+<Window x:Class="TrayWisp.Desktop.Ui.StatusBarSettingsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:TrayWisp.Desktop.Ui"
+        Title="TrayWisp: status bar settings"
+        Width="980" Height="860" MinWidth="720" MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{DynamicResource Tw.Window}" Foreground="{DynamicResource Tw.Text}"
+        KeyboardNavigation.TabNavigation="Cycle">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/TrayWisp.Desktop;component/Ui/ManagementStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="Visible" />
+
+            <DataTemplate x:Key="Bar.Widget">
+                <StackPanel AutomationProperties.Name="{Binding AutomationName}">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Style="{StaticResource Tw.Muted}" FontFamily="{StaticResource Tw.Mono}" Text="{Binding Identity}" />
+                    <TextBlock Style="{StaticResource Tw.Muted}" Text="{Binding Status}" />
+                </StackPanel>
+            </DataTemplate>
+
+            <DataTemplate x:Key="Bar.Choice">
+                <RadioButton Style="{StaticResource Tw.Pill}" IsChecked="{Binding IsSelected}" Content="{Binding Label}" AutomationProperties.Name="{Binding Label}" />
+            </DataTemplate>
+
+            <Style TargetType="ItemsControl" x:Key="Bar.Choices">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="ItemTemplate" Value="{StaticResource Bar.Choice}" />
+                <Setter Property="ItemsPanel">
+                    <Setter.Value>
+                        <ItemsPanelTemplate>
+                            <WrapPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Once" />
+                        </ItemsPanelTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style TargetType="TextBox" x:Key="Bar.Field" BasedOn="{StaticResource Tw.Input}">
+                <Setter Property="Width" Value="92" />
+                <Setter Property="MaxLength" Value="16" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+            </Style>
+
+            <Style TargetType="Label" x:Key="Bar.Label">
+                <Setter Property="Foreground" Value="{DynamicResource Tw.Text}" />
+                <Setter Property="Padding" Value="0,0,0,3" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel x:Name="Root" Margin="16">
+
+        <!-- Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Style="{StaticResource Tw.Body}" FontSize="20" FontWeight="SemiBold" Text="Status bar" AutomationProperties.HeadingLevel="Level1" />
+            <TextBlock Style="{StaticResource Tw.Body}" Text="{Binding StatusText}" AutomationProperties.LiveSetting="Polite" />
+            <DockPanel>
+                <TextBlock Style="{StaticResource Tw.Muted}" Text="Plugin folder: " />
+                <TextBox Style="{StaticResource Tw.Value}" FontSize="12" FontFamily="{StaticResource Tw.Mono}" Text="{Binding RootText, Mode=OneWay}" AutomationProperties.Name="Plugin folder" />
+            </DockPanel>
+            <DockPanel>
+                <TextBlock Style="{StaticResource Tw.Muted}" Text="Settings file: " />
+                <TextBox Style="{StaticResource Tw.Value}" FontSize="12" FontFamily="{StaticResource Tw.Mono}" Text="{Binding PathText, Mode=OneWay}" AutomationProperties.Name="Settings file" />
+            </DockPanel>
+        </StackPanel>
+
+        <!-- Footer -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Border Style="{StaticResource Tw.Card}" Padding="12,8" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Tw.Muted}" Text="Preview with fictional text. Nothing is run, and no bar is created by it." Margin="0,0,0,6" />
+                    <Border x:Name="PreviewHost" />
+                </StackPanel>
+            </Border>
+            <ItemsControl Focusable="False" ItemsSource="{Binding Problems}" Visibility="{Binding HasProblems, Converter={StaticResource Visible}}" Margin="0,0,0,8">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Mode=OneWay}" Foreground="{DynamicResource Tw.Bad}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel>
+                <WrapPanel DockPanel.Dock="Right">
+                    <Button Style="{StaticResource Tw.Button}" Command="{Binding ReloadCommand}" Content="Re_load" ToolTip="Read the stored settings again. Unsaved changes here are discarded." />
+                    <Button Style="{StaticResource Tw.Button}" Command="{Binding ResetCommand}" Content="Reset to _defaults" ToolTip="Set the position, monitors and appearance to their defaults here. Nothing is saved until you choose Save." />
+                    <Button Style="{StaticResource Tw.Button}" Command="{Binding CancelCommand}" Content="Discard _changes" ToolTip="Discard the unsaved changes" />
+                    <Button Style="{StaticResource Tw.Primary}" Margin="0,0,0,8" Command="{Binding SaveCommand}" Content="_Save" ToolTip="Save the settings, then apply them" />
+                </WrapPanel>
+                <TextBox Style="{StaticResource Tw.Value}" VerticalAlignment="Center" Margin="0,0,12,8" MaxLines="4" Text="{Binding Report.Message, Mode=OneWay, FallbackValue='Changes apply only when you choose Save.', TargetNullValue='Changes apply only when you choose Save.'}" AutomationProperties.Name="Latest operation" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </StackPanel>
+
+        <!-- Settings that cannot be read -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,12" Padding="12,8" CornerRadius="8" BorderThickness="1" Background="{DynamicResource Tw.AttentionBack}" BorderBrush="{DynamicResource Tw.Attention}" Visibility="{Binding HasProblem, Converter={StaticResource Visible}}">
+            <TextBlock Text="{Binding Problem}" Foreground="{DynamicResource Tw.Attention}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </Border>
+
+        <TabControl x:Name="Tabs" Style="{StaticResource Tw.Tabs}" ItemContainerStyle="{StaticResource Tw.Tab}">
+
+            <TabItem Header="_General">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="0,0,10,0" IsEnabled="{Binding CanEdit}">
+                        <CheckBox Style="{StaticResource Tw.Check}" IsChecked="{Binding IsEnabled}" Content="Sho_w the status bar" Margin="0,4,0,8" />
+                        <TextBlock Style="{StaticResource Tw.Muted}" Text="The status bar is a floating window. It reserves no screen space, changes no other window, and shows titles of plugins that run anyway: it runs, approves and enables nothing." />
+                        <TextBlock Style="{StaticResource Tw.Heading}" Text="Position" />
+                        <ItemsControl Style="{StaticResource Bar.Choices}" ItemsSource="{Binding Edges}" AutomationProperties.Name="Position" />
+                        <CheckBox Style="{StaticResource Tw.Check}" IsChecked="{Binding AlwaysOnTop}" Content="_Keep above other windows" Margin="0,6,0,4" />
+                        <TextBlock Style="{StaticResource Tw.Muted}" Text="It then covers the edge of maximized windows, and hides on a monitor while an application is fullscreen there, as far as that can be detected." />
+                        <TextBlock Style="{StaticResource Tw.Heading}" Text="Monitors" />
+                        <ItemsControl Style="{StaticResource Bar.Choices}" ItemsSource="{Binding Monitors}" AutomationProperties.Name="Monitors">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Once" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource Tw.Muted}" Text="A selected monitor that is not connected shows no bar until it returns; no other monitor is used in its place." />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="La_yout">
+                <DockPanel IsEnabled="{Binding CanEdit}">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Style="{StaticResource Tw.Muted}" Margin="0,0,0,8" Text="Select a plugin under Available, then add it to a group. A widget needs no approval to be added, and adding it approves nothing: it shows titles only while its plugin is approved and enabled." />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <WrapPanel>
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding AddLeftCommand}" Content="Add to left" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding AddCenterCommand}" Content="Add to center" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding AddRightCommand}" Content="Add to right" />
+                            <TextBlock Style="{StaticResource Tw.Muted}" VerticalAlignment="Center" Margin="8,0,0,8" Text="{Binding CountText}" />
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding MoveUpCommand}" Content="Move _up" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding MoveDownCommand}" Content="Move dow_n" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding ToLeftCommand}" Content="Move to left" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding ToCenterCommand}" Content="Move to center" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding ToRightCommand}" Content="Move to right" />
+                            <Button Style="{StaticResource Tw.Button}" Command="{Binding RemoveCommand}" Content="_Remove widget" ToolTip="Remove it from the status bar only. Its plugin is not disabled, revoked or deleted." />
+                        </WrapPanel>
+                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="5*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="4*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="4*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="4*" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Grid.Column="0">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Tw.Heading}" Margin="0,0,0,6" Text="Available" />
+                            <ListBox Style="{StaticResource Tw.List}" ItemContainerStyle="{StaticResource Tw.ListItem}" ItemTemplate="{StaticResource Bar.Widget}" ItemsSource="{Binding Available}" SelectedItem="{Binding SelectedAvailable, Mode=TwoWay}" AutomationProperties.Name="Available plugins" />
+                        </DockPanel>
+                        <DockPanel Grid.Column="2">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Tw.Heading}" Margin="0,0,0,6" Text="Left" />
+                            <ListBox Style="{StaticResource Tw.List}" ItemContainerStyle="{StaticResource Tw.ListItem}" ItemTemplate="{StaticResource Bar.Widget}" ItemsSource="{Binding Left}" SelectedItem="{Binding SelectedLeft, Mode=TwoWay}" AutomationProperties.Name="Left group" />
+                        </DockPanel>
+                        <DockPanel Grid.Column="4">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Tw.Heading}" Margin="0,0,0,6" Text="Center" />
+                            <ListBox Style="{StaticResource Tw.List}" ItemContainerStyle="{StaticResource Tw.ListItem}" ItemTemplate="{StaticResource Bar.Widget}" ItemsSource="{Binding Center}" SelectedItem="{Binding SelectedCenter, Mode=TwoWay}" AutomationProperties.Name="Center group" />
+                        </DockPanel>
+                        <DockPanel Grid.Column="6">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Tw.Heading}" Margin="0,0,0,6" Text="Right" />
+                            <ListBox Style="{StaticResource Tw.List}" ItemContainerStyle="{StaticResource Tw.ListItem}" ItemTemplate="{StaticResource Bar.Widget}" ItemsSource="{Binding Right}" SelectedItem="{Binding SelectedRight, Mode=TwoWay}" AutomationProperties.Name="Right group" />
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+
+            <TabItem Header="_Appearance">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="0,0,10,0" IsEnabled="{Binding CanEdit}">
+                        <TextBlock Style="{StaticResource Tw.Heading}" Margin="0,0,0,6" Text="Theme" />
+                        <ItemsControl Style="{StaticResource Bar.Choices}" ItemsSource="{Binding Themes}" AutomationProperties.Name="Theme" />
+                        <TextBlock Style="{StaticResource Tw.Muted}" Text="In high contrast, Windows' own colours are used, and nothing is transparent." />
+                        <CheckBox Style="{StaticResource Tw.Check}" IsChecked="{Binding UseColors}" Content="Use my own colours (#RRGGBB)" Margin="0,8,0,6" />
+                        <WrapPanel Visibility="{Binding UseColors, Converter={StaticResource Visible}}">
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=BackgroundBox}" Content="Background" />
+                                <TextBox x:Name="BackgroundBox" Style="{StaticResource Bar.Field}" Text="{Binding BackgroundColor, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Background colour" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=ForegroundBox}" Content="Text" />
+                                <TextBox x:Name="ForegroundBox" Style="{StaticResource Bar.Field}" Text="{Binding ForegroundColor, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Text colour" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource Tw.Heading}" Text="Sizes (1/96 inch; scaled with the monitor)" />
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=HeightBox}" Content="Height (24&#x2013;80)" />
+                                <TextBox x:Name="HeightBox" Style="{StaticResource Bar.Field}" Text="{Binding Height, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Height" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=FontSizeBox}" Content="Font size (10&#x2013;24)" />
+                                <TextBox x:Name="FontSizeBox" Style="{StaticResource Bar.Field}" Text="{Binding FontSize, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Font size" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=PaddingBox}" Content="Padding (0&#x2013;32)" />
+                                <TextBox x:Name="PaddingBox" Style="{StaticResource Bar.Field}" Text="{Binding Padding, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Horizontal padding" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=SpacingBox}" Content="Spacing (0&#x2013;32)" />
+                                <TextBox x:Name="SpacingBox" Style="{StaticResource Bar.Field}" Text="{Binding Spacing, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Widget spacing" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=RadiusBox}" Content="Corners (0&#x2013;20)" />
+                                <TextBox x:Name="RadiusBox" Style="{StaticResource Bar.Field}" Text="{Binding CornerRadius, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Corner radius" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=MarginBox}" Content="Edge gap (0&#x2013;32)" />
+                                <TextBox x:Name="MarginBox" Style="{StaticResource Bar.Field}" Text="{Binding Margin, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Distance from the screen edge" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,20,8">
+                                <Label Style="{StaticResource Bar.Label}" Target="{Binding ElementName=OpacityBox}" Content="Opacity % (50&#x2013;100)" />
+                                <TextBox x:Name="OpacityBox" Style="{StaticResource Bar.Field}" Text="{Binding Opacity, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Background opacity in percent" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <CheckBox Style="{StaticResource Tw.Check}" IsChecked="{Binding ShowSeparators}" Content="Lines between widgets" Margin="0,2,0,4" />
+                        <TextBlock Style="{StaticResource Tw.Heading}" Text="Font" />
+                        <TextBlock Style="{StaticResource Tw.Muted}" Margin="0,0,0,6" Text="Fonts installed in Windows. If the chosen font is removed, the default is used." />
+                        <ListBox Style="{StaticResource Tw.List}" ItemContainerStyle="{StaticResource Tw.ListItem}" Height="180" ItemsSource="{Binding Fonts}" SelectedItem="{Binding FontFamily, Mode=TwoWay}" AutomationProperties.Name="Font" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using TrayWisp.Core.Plugins;
 using TrayWisp.Core.Scheduling;
 using TrayWisp.Core.Trust;
+using TrayWisp.Desktop.StatusBar;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Runtime.Diagnostics;
 using TrayWisp.Runtime.Preferences;
@@ -99,6 +100,9 @@ internal sealed class ManagementController : IDisposable
 
     internal int UnsavedCount => _unsaved.Count;
 
+    // The host's status bar, if it has one: its own controller; management only leads to it and shows its state.
+    public IStatusBarEntry? StatusBar { get; init; }
+
     // Conditions of this session that affect more than one plugin.
     public ImmutableArray<string> SessionConditions
     {
@@ -113,6 +117,11 @@ internal sealed class ManagementController : IDisposable
             if (UnsavedOverflow)
             {
                 conditions.Add($"More than {MaxUnsaved} plugins were disabled without that being saved. All of them stay disabled in this session, but TrayWisp no longer knows which ones are not saved: they may be enabled again after a restart. Choose Save preference for every plugin that has to stay disabled. Preferences that could not be read cannot be reloaded before a restart.");
+            }
+
+            if (StatusBar?.Problem is { } problem)
+            {
+                conditions.Add(problem);
             }
 
             return conditions.ToImmutable();
@@ -213,6 +222,23 @@ internal sealed class ManagementController : IDisposable
 
     private void ReviewObsolete(PluginId id) =>
         Report(StatusTone.Attention, DesktopDiagnosticSeverity.Warning, DesktopDiagnosticCode.SourceNotReviewed, id, "The source that was being read is not shown: the plugin was removed, or removed and added again, meanwhile. Review it again if it is listed.");
+
+    // The status bar's state changed.
+    public void StatusBarChanged()
+    {
+        if (!_stopped)
+        {
+            _view?.Refresh();
+        }
+    }
+
+    public void OpenStatusBar()
+    {
+        if (!_stopped)
+        {
+            StatusBar?.OpenSettings();
+        }
+    }
 
     // The user selected another identity: the previous selection's review (kept or being read) and an approval waiting for
     // its confirmation end. Nothing is inspected, approved or run by selecting.
@@ -1026,6 +1052,8 @@ internal sealed class ManagementController : IDisposable
         ManagementOperationKind.CheckApproval => "The approval check",
         ManagementOperationKind.EnablePlugin => "Enabling",
         ManagementOperationKind.DisablePlugin => "Saving the disabled preference",
+        ManagementOperationKind.SaveStatusBar => "Saving the status bar settings",
+        ManagementOperationKind.ReloadStatusBar => "Reading the status bar settings",
         _ => "Reading the preferences",
     };
 

@@ -9,7 +9,11 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- Required by LibraryImport, used for the two user32 functions the tray needs (Native/NativeMethods.cs). -->
+    <!-- The DPI awareness of the process (per monitor, version 2) and nothing else; see docs/status-bar.md, "DPI". -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WFO0003 suggests the Windows Forms startup API instead; this is a WPF application and does not use that startup. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- Required by LibraryImport, used for the few Windows functions the host needs (Native/NativeMethods*.cs). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 

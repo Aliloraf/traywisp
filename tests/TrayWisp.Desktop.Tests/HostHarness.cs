@@ -3,9 +3,11 @@ using TrayWisp.Core.Output;
 using TrayWisp.Core.Plugins;
 using TrayWisp.Core.Scheduling;
 using TrayWisp.Desktop.Management;
+using TrayWisp.Desktop.StatusBar;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Runtime.Preferences;
 using TrayWisp.Runtime.Scheduling;
+using TrayWisp.Runtime.StatusBar;
 using TrayWisp.Runtime.Tests.Scheduling;
 using Xunit;
 
@@ -19,13 +21,17 @@ internal sealed class HostHarness : IAsyncDisposable
 
     // Shutdown bounds use HostTime, which moves only when a test moves it: a bound elapses when a test says so, except a zero
     // one (used with a zero scheduler bound), which has always elapsed.
-    public HostHarness(PluginSchedulerOptions? options = null, SchedulerTestHooks? hooks = null, PreferenceReadResult? preferences = null)
+    public HostHarness(PluginSchedulerOptions? options = null, SchedulerTestHooks? hooks = null, PreferenceReadResult? preferences = null, StatusBarReadResult? statusBar = null)
     {
         Scheduling = new SchedulerHarness(options, hooks);
         Services = new FakeManagementServices(Scheduling);
         Diagnostics = new HostDiagnostics(TimeProvider.System);
         TimeSpan? bound = options?.ShutdownTimeout == TimeSpan.Zero ? TimeSpan.Zero : null;
-        Host = new TrayHost(Scheduling.Scheduler, Shell, Dispatcher, Ui, Urls, State, Diagnostics, HostTime, bound, bound, new ManagementSetup(Services, ManagementUi, preferences ?? FakeManagementServices.Loaded()));
+        Host = new TrayHost(
+            Scheduling.Scheduler, Shell, Dispatcher, Ui, Urls, State, Diagnostics, HostTime, bound, bound,
+            new ManagementSetup(Services, ManagementUi, preferences ?? FakeManagementServices.Loaded()),
+            statusBar is null ? null : new StatusBarSetup(BarStore, Bars, statusBar));
+        BarStore.Stored = statusBar is { Status: StatusBarReadStatus.Loaded } ? statusBar.Configuration : null;
     }
 
     public ManualTimeProvider HostTime { get; } = new();
@@ -47,6 +53,13 @@ internal sealed class HostHarness : IAsyncDisposable
     public FakeManagementServices Services { get; }
 
     public FakeManagementUi ManagementUi { get; } = new();
+
+    // The status bar's platform, windows and settings store; used only when the host was created with a status bar.
+    public FakeBarPlatform Bars { get; } = new();
+
+    public FakeStatusBarStore BarStore { get; } = new();
+
+    public StatusBarController Bar => Host.StatusBar!;
 
     public ManagementController Management => Host.Management!;
 
@@ -133,6 +146,19 @@ internal sealed class HostHarness : IAsyncDisposable
         await Task.Yield();
     }
 
+    // After a shutdown: no timer of the host is left. Task.WaitAsync disposes its timer (the shutdown's deadline) only after it has
+    // run the continuations, so this may be running inside of it: the first wait leaves it.
+    public async Task WaitForNoTimersAsync()
+    {
+        await Task.Delay(1, Token);
+        for (int i = 0; i < 3000 && HostTime.ArmedTimers > 0; i++)
+        {
+            await Task.Delay(1, Token);
+        }
+
+        Assert.Equal(0, HostTime.ArmedTimers);
+    }
+
     // Opens the management window, optionally on a plugin.
     public ManagementViewModel Open(string? id = null)
     {
@@ -174,6 +200,8 @@ internal sealed class HostHarness : IAsyncDisposable
         Ops.CommandCheckGate?.Release();
         Urls.Gate?.Release();
         Services.ReleaseAll();
+        BarStore.Release();
+        Bars.ClearFailures();
         foreach (FakeCommand command in Ops.ActiveCommands)
         {
             command.Complete(Runtime.Scheduling.CommandActionStatus.Failed);
@@ -187,6 +215,7 @@ internal sealed class HostHarness : IAsyncDisposable
         await Host.ShutdownAsync().WaitAsync(Guard, Token);
         Host.Dispose();
         await Scheduling.DisposeAsync();
+        Assert.Empty(Bars.Violations);
     }
 }
 

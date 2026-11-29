@@ -379,7 +379,7 @@ Nothing of this runs consumer code (cancellation callbacks, the URL handoff), fi
 
 ## Requirements for CLI and UI consumers
 
-The tray host (Phase 7) and its management window (Phase 8) meet these; the status bar (Phase 9) must too. The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
+The tray host (Phase 7), its management window (Phase 8) and the status bar (Phase 9, another view of the same host's snapshots) meet these. The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
 
 - Create one `PluginTrustService`, one `PluginExecutionService` on it and one `PluginScheduler` per root, for the host's lifetime. Never run a second scheduler for the same root.
 - Read `Snapshot`, wait with `WaitForChangeAsync(snapshot.Revision, token)`, and redraw from the newest snapshot; never cache output across revisions or treat it, or `ObservedTrustStatus`, as authorization.

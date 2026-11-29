@@ -193,6 +193,7 @@ Then **no parameter on the line is used**. The label is kept with default format
 | `disabled` | `true` or `false`: greyed out, not activatable. | `false` | **`true`** |
 | `checked` | `true` or `false`: show a check mark. | `false` | `false` |
 
+- **Where hints are applied:** menus apply `trim`, `length`, `tooltip`, `disabled` and `checked`. The status bar (Phase 9) also applies `color`, `size` and `font` to titles, within its own limits, and shows several titles side by side instead of rotating them ([status-bar.md](status-bar.md#plugin-formatting)).
 - **Booleans** are exactly `true` or `false`, ASCII case-insensitive. `yes`, `1`, `on` and `" true"` are invalid.
 - **Numbers** are parsed culture-independently. Only ASCII digits are accepted: no sign, exponent, group separator, decimal comma or white space. Arbitrarily long digit strings are rejected without overflow.
 - **`disabled` fails safe.** An invalid, duplicated or over-long `disabled` value counts as `disabled=true`, so a typo cannot make an item that was meant to be disabled clickable.

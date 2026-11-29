@@ -4,7 +4,8 @@ using TrayWisp.Core.Plugins;
 
 namespace TrayWisp.Desktop.Tray;
 
-// Desktop host diagnostics, TW900-TW999 (docs/desktop-tray.md, "Diagnostics"). Execution (TW600-TW699), trust
+// Desktop host diagnostics, TW900-TW999 (docs/desktop-tray.md, "Diagnostics") and TW1000-TW1049 (the status bar,
+// docs/status-bar.md, "Diagnostics"). Execution (TW600-TW699), trust
 // (TW500-TW599) and scheduler (TW700-TW799) diagnostics keep their own codes.
 internal enum DesktopDiagnosticCode
 {
@@ -94,6 +95,37 @@ internal enum DesktopDiagnosticCode
 
     // Bounds: TW999.
     DiagnosticLimitReached = 999,
+
+    // Status bar: settings: TW1000-TW1009.
+    StatusBarSettingsUnavailable = 1000,
+    StatusBarSaved = 1001,
+    StatusBarNotSaved = 1002,
+    StatusBarConflict = 1003,
+    StatusBarReloaded = 1004,
+    StatusBarRejected = 1005,
+    StatusBarSaveFailed = 1006,
+
+    // Status bar: monitors and display: TW1010-TW1019.
+    StatusBarMonitorUnavailable = 1010,
+    StatusBarMonitorLimit = 1011,
+    StatusBarDisplayFailed = 1012,
+    StatusBarDpiUnaware = 1013,
+    StatusBarForegroundFailed = 1014,
+
+    // Status bar: windows and menus: TW1020-TW1029.
+    StatusBarWindowFailed = 1020,
+    StatusBarPlacementFailed = 1021,
+    StatusBarCloseFailed = 1022,
+    StatusBarMenuFailed = 1023,
+    StatusBarSettingsWindowFailed = 1024,
+    StatusBarMenuCloseFailed = 1025,
+
+    // Status bar: content: TW1030-TW1039.
+    StatusBarTitlesOmitted = 1030,
+    StatusBarFormatIgnored = 1031,
+
+    // Status bar: shutdown: TW1040.
+    StatusBarOutstanding = 1040,
 }
 
 internal enum DesktopDiagnosticSeverity

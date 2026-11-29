@@ -13,6 +13,8 @@ internal enum ManagementOperationKind
     EnablePlugin,
     DisablePlugin,
     ReloadPreferences,
+    SaveStatusBar,
+    ReloadStatusBar,
 }
 
 internal enum ManagementPhase

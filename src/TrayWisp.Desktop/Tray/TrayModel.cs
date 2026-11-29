@@ -40,6 +40,10 @@ internal enum HostCommandKind
 
     // The management window, with the plugin selected if one is given.
     ShowManagement,
+
+    // The status bar's settings window, and showing or hiding the bar (both are saved settings).
+    ShowStatusBarSettings,
+    ToggleStatusBar,
 }
 
 // A TrayWisp control. Never produced from plugin output.

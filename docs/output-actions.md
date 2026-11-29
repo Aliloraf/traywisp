@@ -6,6 +6,8 @@ This document specifies how TrayWisp carries out the actions of plugin output (P
 
 **Parsed actions are inert requests, not permissions.** An approved plugin can print any action, including one it copied from untrusted data. Carrying it out needs an explicit click, a current binding, an authoritative trust check and, for URLs and programs, your confirmation. **None of this is a sandbox:** a confirmed program runs as you, with all of your access.
 
+**The status bar** (Phase 9, [status-bar.md](status-bar.md)) offers the same actions in its titles and menus. It creates bindings from the same snapshots and hands them to the same `ActionCoordinator`, so everything below, including *one external action at a time*, applies over tray and bars together.
+
 ## Contents
 
 - [Summary](#summary)
@@ -166,6 +168,8 @@ A command action is reserved exactly like a run: it occupies one of the schedule
 The host adds one more rule: one external action (including its confirmation) at a time per host. URL handoffs do not use an execution slot. These guarantees hold within one scheduler instance in one host; CLI invocations are independent ([cli.md](cli.md#cli-runs-and-the-scheduler)).
 
 ## Stale menus
+
+For the status bar's titles and menus, see also [status-bar.md](status-bar.md#clicks-and-menus): a title acts on the segment that was pressed, also when newer output with the same text is shown by then, and is refused as stale in that case.
 
 An open menu can outlive the output it was built from. Its entries keep their bindings to the old publication, so clicking one after a new run, a revocation, a reapproval, a content change, disabling, removal or suspension does nothing except report `TW920` ("this menu entry belongs to output that has been replaced or withdrawn"). Confirmations that are open when such a change happens end the same way after you confirm. Consequence: for a plugin with a very short interval (for example `.1s.`), each run replaces the output, and an action whose confirmation takes longer than the interval is refused as stale; refresh actions, which need no confirmation, are unaffected unless a new run replaces the output before the click or during its check.
 

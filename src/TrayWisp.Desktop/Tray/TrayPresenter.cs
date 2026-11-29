@@ -283,6 +283,12 @@ internal static class TrayPresenter
         entries.Add(MenuEntry.Host("Plugin folder: " + DisplayText.TruncateMiddle(DisplayText.Identity(host.Root), MaxMenuIdentityLength), enabled: false));
         entries.Add(MenuEntry.Separator(MenuOrigin.Host));
         entries.Add(MenuEntry.Host("Manage plugins\u2026", new HostMenuCommand(HostCommandKind.ShowManagement), enabled: !host.IsStopping, emphasized: true, toolTip: "Review, approve, revoke, enable, disable and run plugins."));
+        if (host.StatusBar is { } bar)
+        {
+            entries.Add(MenuEntry.Host("Status bar settings\u2026", new HostMenuCommand(HostCommandKind.ShowStatusBarSettings), enabled: !host.IsStopping, emphasized: true, toolTip: bar.Text));
+            entries.Add(MenuEntry.Host(bar.IsEnabled ? "Hide status bar" : "Show status bar", new HostMenuCommand(HostCommandKind.ToggleStatusBar), enabled: !host.IsStopping && bar.CanToggle, emphasized: true, toolTip: bar.Text));
+        }
+
         entries.Add(MenuEntry.Host("Reconcile now", new HostMenuCommand(HostCommandKind.Reconcile), enabled: host.IsRunning, emphasized: true, toolTip: "Scan the plugin folder and check every approval now."));
         if (!view.Overflow.IsEmpty)
         {
@@ -432,6 +438,12 @@ internal static class TrayPresenter
         fields.Add(("Plugins", Counts(snapshot)));
         fields.Add(("Plugin icons", string.Create(CultureInfo.InvariantCulture, $"{Math.Min(snapshot.Plugins.Length, MaxPluginIcons)} of at most {MaxPluginIcons}")));
         fields.Add(("Execution slots", string.Create(CultureInfo.InvariantCulture, $"{snapshot.AvailableSlots} free of {snapshot.MaxConcurrency}")));
+        if (host.StatusBar is { } bar)
+        {
+            fields.Add(("Status bar", bar.Text));
+            fields.Add(("Status bar settings", DisplayText.Identity(host.StatusBarPath)));
+        }
+
         fields.Add(("Unconfirmed cleanups", snapshot.CleanupBlocks.Length.ToString(CultureInfo.InvariantCulture)));
         fields.Add(("Last scan", snapshot.Discovery.LastScanCompletedAtUtc is { } scanned ? scanned.ToLocalTime().ToString("G", CultureInfo.CurrentCulture) + (snapshot.Discovery.LastScanComplete ? "" : " (incomplete)") : "not yet"));
         var paragraphs = ImmutableArray.CreateBuilder<string>();
@@ -501,7 +513,15 @@ internal sealed record HostState(string Version, string Root, bool RootIsDefault
 
     public string PreferencesPath { get; init; } = string.Empty;
 
+    public string StatusBarPath { get; init; } = string.Empty;
+
+    // The status bar as it is now; null when the host has none.
+    public StatusBarState? StatusBar { get; init; }
+
     public bool IsRunning { get; init; } = true;
 
     public bool IsStopping { get; init; }
 }
+
+// The status bar, for the host menu and the status window. Text is fixed text.
+internal sealed record StatusBarState(string Text, bool IsEnabled, bool CanToggle);

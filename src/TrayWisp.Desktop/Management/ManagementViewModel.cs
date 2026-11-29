@@ -199,6 +199,7 @@ internal sealed class ManagementViewModel : ObservableModel
             new DetailField("Plugin folder", DisplayText.Identity(host.Root)),
             new DetailField("Approval store", DisplayText.Identity(host.TrustStorePath)),
             new DetailField("Preferences", DisplayText.Identity(host.PreferencesPath)),
+            new DetailField("Status bar settings", DisplayText.Identity(host.StatusBarPath)),
             new DetailField("CLI run history", DisplayText.Identity(host.DiagnosticsDirectory)),
         ];
         Filters = [.. Enum.GetValues<ManagementFilter>().Select(filter => new FilterItem(filter, value => Filter = value))];
@@ -220,7 +221,8 @@ internal sealed class ManagementViewModel : ObservableModel
         RunCommand = ForPlugin(_controller.RunNow, () => _selected is { } plugin && PluginSchedulingPolicy.GetManualRefreshRejection(plugin.Eligibility) is null);
         ReloadPreferencesCommand = new ManagementCommand(_controller.ReloadPreferences, () => !_isStopping && HasPreferencesProblem && _controller.Mutation is null);
         ReadHistoryCommand = new ManagementCommand(_controller.ReadHistory, () => !_isStopping && _controller.Read is null);
-        _commands = [RescanCommand, ReviewCommand, CloseReviewCommand, ApproveCommand, RevokeCommand, CheckCommand, EnableCommand, DisableCommand, SavePreferenceCommand, RunCommand, ReloadPreferencesCommand, ReadHistoryCommand];
+        StatusBarCommand = new ManagementCommand(_controller.OpenStatusBar, () => !_isStopping && HasStatusBar);
+        _commands = [StatusBarCommand, RescanCommand, ReviewCommand, CloseReviewCommand, ApproveCommand, RevokeCommand, CheckCommand, EnableCommand, DisableCommand, SavePreferenceCommand, RunCommand, ReloadPreferencesCommand, ReadHistoryCommand];
         ShowChoices();
     }
 
@@ -231,6 +233,13 @@ internal sealed class ManagementViewModel : ObservableModel
     public ImmutableArray<DetailField> StoragePaths { get; }
 
     public ManagementCommand RescanCommand { get; }
+
+    public ManagementCommand StatusBarCommand { get; }
+
+    public bool HasStatusBar => _controller.StatusBar is not null;
+
+    // What the status bar shows now.
+    public string StatusBarText => _controller.StatusBar is { } bar ? "Status bar: " + bar.Status : string.Empty;
 
     public ManagementCommand ReviewCommand { get; }
 
@@ -581,6 +590,7 @@ internal sealed class ManagementViewModel : ObservableModel
         HostStatus = TrayPresenter.HostStatus(_snapshot, host).Status;
         Conditions = ManagementPresenter.Conditions(_snapshot, host, _controller.PreferencesProblem, _controller.SessionConditions);
         Raise(nameof(HasPreferencesProblem));
+        Raise(nameof(StatusBarText));
         HostDiagnostics = ManagementPresenter.HostDiagnostics(_controller.HostDiagnostics);
         Reports = _controller.Reports;
         FileHelp = ManagementPresenter.FileHelp(SelectedId, host);

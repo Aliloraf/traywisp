@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using TrayWisp.Desktop.Management;
 using TrayWisp.Desktop.Native;
+using TrayWisp.Desktop.StatusBar;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Desktop.Ui;
 
@@ -92,7 +93,7 @@ internal sealed class DesktopApplication(Application application) : IDisposable
             _shell = new WinFormsTrayShell(SynchronizationContext.Current ?? new DispatcherSynchronizationContext(application.Dispatcher));
             var dispatcher = new WpfDispatcher(application.Dispatcher);
             var management = new ManagementSetup(configuration.Management, new WpfManagementUi(dispatcher, diagnostics), configuration.Preferences);
-            _tray = new TrayHost(configuration.Scheduler, _shell, dispatcher, new WpfHostUi(dispatcher, diagnostics), new ShellUrlLauncher(), configuration.State, diagnostics, management: management);
+            _tray = new TrayHost(configuration.Scheduler, _shell, dispatcher, new WpfHostUi(dispatcher, diagnostics), new ShellUrlLauncher(), configuration.State, diagnostics, management: management, statusBar: new StatusBarSetup(configuration.StatusBarStore, new WpfBarPlatform(application.Dispatcher), configuration.StatusBar));
             _tray.ExitRequested += () => _ = ExitAsync();
             Task started = _tray.StartAsync();
             if (!configuration.Warnings.IsEmpty)
@@ -102,6 +103,10 @@ internal sealed class DesktopApplication(Application application) : IDisposable
             else if (!configuration.Preferences.Succeeded)
             {
                 _shell.ShowNotification("TrayWisp", "Your plugin preferences cannot be read, so every plugin is disabled. Open Manage plugins in the TrayWisp menu.", NotificationKind.Error);
+            }
+            else if (!configuration.StatusBar.Succeeded)
+            {
+                _shell.ShowNotification("TrayWisp", "Your status bar settings cannot be read, so no status bar is shown. Open Status bar settings in the TrayWisp menu.", NotificationKind.Warning);
             }
 
             await started.ConfigureAwait(true);
@@ -181,6 +186,12 @@ internal sealed class DesktopApplication(Application application) : IDisposable
         {
             text.Append(text.Length == 0 ? string.Empty : "\n\n")
                 .Append("A change you had requested (an approval, a revocation or a preference) had not ended. Whether it was saved is not known; check it when you start TrayWisp again.");
+        }
+
+        if (!result.StatusBarEnded)
+        {
+            text.Append(text.Length == 0 ? string.Empty : "\n\n")
+                .Append("Saving the status bar settings had not ended. Whether they were saved is not known; check them when you start TrayWisp again.");
         }
 
         return text.Length == 0 ? null : text.ToString();

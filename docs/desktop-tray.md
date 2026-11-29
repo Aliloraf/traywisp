@@ -37,7 +37,7 @@ This document specifies `TrayWisp.Desktop.exe`, the long-running desktop host in
 6. Reflects failures, approval changes, removals and unavailable folders as the scheduler reports them.
 7. Shuts everything down in one coordinated, bounded sequence on Exit.
 
-The notification area cannot show persistent text: an icon has a small image, a tooltip on hover and a menu on click. Persistent text widgets are the planned status bar of Phase 9 (see [architecture.md](architecture.md#platform-constraint-the-windows-notification-area)). Windows, not TrayWisp, decides where icons appear; on Windows 11 new icons usually start in the overflow flyout until you choose to show them.
+The notification area cannot show persistent text: an icon has a small image, a tooltip on hover and a menu on click. Persistent text widgets are in the optional status bar of Phase 9, see [status-bar.md](status-bar.md) (and [architecture.md](architecture.md#platform-constraint-the-windows-notification-area)). Windows, not TrayWisp, decides where icons appear; on Windows 11 new icons usually start in the overflow flyout until you choose to show them.
 
 ## Startup
 
@@ -49,7 +49,7 @@ TrayWisp.Desktop.exe --help
 | Argument | Meaning |
 | --- | --- |
 | `--root PATH` | The plugin folder. Default `%LOCALAPPDATA%\TrayWisp\plugins`. Never created. |
-| `--data-dir PATH` | TrayWisp's data folder: approvals in `PATH\trust\approvals.json`, the (CLI's) run history in `PATH\diagnostics`, plugin preferences in `PATH\settings\plugins.json`. Default `%LOCALAPPDATA%\TrayWisp`. |
+| `--data-dir PATH` | TrayWisp's data folder: approvals in `PATH\trust\approvals.json`, the (CLI's) run history in `PATH\diagnostics`, plugin preferences in `PATH\settings\plugins.json`, status bar settings in `PATH\settings\status-bar.json`. Default `%LOCALAPPDATA%\TrayWisp`. |
 | `--powershell PATH`, `--python PATH`, `--node PATH` | Use exactly this interpreter (fully qualified local `.exe`); no fallback, as in the CLI. |
 | `--help`, `-h`, `/?` | Show the usage and exit. |
 
@@ -67,6 +67,7 @@ Validation order, all before any scheduler exists:
 | Plugin folder missing or temporarily inaccessible | Starts, with a warning (notification and host diagnostic `TW904`). The scheduler retries every 5 seconds and recovers when the folder appears. TrayWisp never creates it. |
 | Plugin folder unsafe (a link, junction, alias, remote, case-sensitive, not a directory) | Fails closed: message box, exit code `1`. |
 | Plugin preferences unreadable (corrupt, newer version, unsafe, locked) | Starts with **every plugin disabled** (`TW994`, notification, banner in the management window) until they can be read. Never repaired. |
+| Status bar settings unreadable | Starts without a status bar (`TW1000`, notification, banner). Never repaired. |
 | Storage overlapping the plugin folder, unusable approval store folder, no `%LOCALAPPDATA%` without explicit paths | Fails closed: message box, exit code `1`. |
 
 Startup creates, repairs or resets nothing: no plugin folder, no approval store, no example plugins. The trust store's lock file and folder are created by the trust service when it first checks an approval, exactly as for the CLI. The tray does not write the run history (see [Diagnostics](#diagnostics)).
@@ -203,6 +204,8 @@ Plugins: N · P pending approval · R running or queued · E with problems
 Plugin folder: <path>
 ───────
 Manage plugins…                             (plugin-management.md)
+Status bar settings…                        (status-bar.md)
+Show status bar | Hide status bar           (a saved setting)
 Reconcile now                               (scan and check every approval now)
 More plugins (N without an icon) ▸          (only above the icon budget)
 Approval help…
@@ -231,6 +234,7 @@ Exit starts one coordinated shutdown, shared by concurrent, repeated and nested 
 2. **Cancel first**, before any native step that could fail: the action in progress (from here on no URL handoff can begin, and a pending confirmation starts nothing); then `PluginScheduler.StopAsync`, whose synchronous part withdraws all output and signals the cancellation of every run and action at once; then the snapshot observer (a queued delivery applies nothing). The host's cancellation is delivered with `CancelAsync`: the token is cancelled at once, its callbacks run on the thread pool, and one that blocks or throws cannot hold the UI thread or stop anything else.
 3. Close menus and windows (a pending confirmation answers "no").
 4. Wait for the scheduler's bounded shutdown (default 15 s).
+   The status bar takes part in the same steps: inert in step 2, its notifications, windows and menu ended in step 3 (a menu that cannot be confirmed as closed makes the shutdown incomplete), its settings store awaited in step 5 ([status-bar.md](status-bar.md#shutdown)).
 5. Wait for the work the scheduler does not own, with the host's own deadline: **5 seconds from the shutdown request, and at least 1 second after the scheduler's result** (in which the outcome of a program that has just ended is reported). This covers a URL's authorization and handoff, the confirmation, the delivery of the cancellation, the observer, and management operations ([plugin-management.md](plugin-management.md#shutdown)).
 6. Dispose every icon and menu, then (in the application) the shared icons, then release single-instance ownership on the UI thread, then shut down WPF.
 
@@ -242,7 +246,7 @@ Every native step in 3 and 6 is attempted independently; a failure is recorded (
 
 ## Diagnostics
 
-Host diagnostics `TW900`–`TW999`, kept in memory only (the latest 64, with a `TW999` summary when older ones were dropped), shown in About and status, and partly as notifications. They contain fixed text and escaped identities only, never URLs, program paths, arguments, plugin output, standard error, environment values or exception messages (exception types only).
+Host diagnostics `TW900`–`TW999` (and `TW1000`–`TW1049` of the [status bar](status-bar.md#diagnostics)), kept in memory only (the latest 64, with a `TW999` summary when older ones were dropped), shown in About and status, and partly as notifications. They contain fixed text and escaped identities only, never URLs, program paths, arguments, plugin output, standard error, environment values or exception messages (exception types only).
 
 | Code | Meaning |
 | --- | --- |
@@ -301,7 +305,7 @@ Scheduler (`TW700`–`TW799`), execution (`TW600`–`TW699`) and trust (`TW500`�
 | Balloon title / text | 63 / 255 characters |
 | Host diagnostics | 64 |
 | Actions in progress | 1 per host |
-| Windows | 4: one per information kind (3) and one confirmation; 6 with plugin management |
+| Windows | 4: one per information kind (3) and one confirmation; 6 with plugin management; with the status bar, its settings window and at most 8 bars |
 | Shutdown wait for host work | 5 s from the request, at least 1 s after the scheduler's result |
 | Startup arguments | 16, each at most 8,192 characters |
 
@@ -362,10 +366,10 @@ PowerShell samples run under your effective execution policy, which TrayWisp nei
 - **Not a sandbox.** Plugins and the programs their actions start run as you.
 - Windows controls icon placement, visibility and overflow; TrayWisp cannot show an icon on the taskbar itself.
 - Registration failures of `NotifyIcon` are not reported by the framework (see [Native implementation](#native-implementation)).
-- Icons are drawn for the DPI at startup; a later DPI change is not redrawn.
+- The process is per-monitor DPI aware since Phase 9 ([status-bar.md](status-bar.md#dpi)). Icons are drawn for the DPI at startup; a later DPI change is not redrawn.
 - Menus open with a right click; left-click and keyboard behaviour are the framework's and have not been verified manually. Keyboard navigation of Windows Forms menus inside a WPF message loop may be limited.
 - Plugins beyond the 64th have no icon; long menus are cut with a visible note.
-- Formatting other than trim, length, disabled, checked and tooltips is ignored; title rotation is not implemented.
+- Formatting other than trim, length, disabled, checked and tooltips is ignored in icons and menus (the status bar also applies colours, sizes and installed fonts); title rotation is not implemented.
 - Lookalike Unicode characters are not detected.
 - Approvals and revocations made with the CLI are learned by reconciliation (or at the next action); ones made in the management window take effect at once.
 - The single-instance lock covers one user in one session; it does not coordinate CLI runs.
