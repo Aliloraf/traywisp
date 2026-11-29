@@ -79,7 +79,7 @@ public sealed class SchedulerApiTests
         string[] methods = [.. typeof(PluginScheduler).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(method => !method.IsSpecialName).Select(method => method.Name).Distinct().Order(StringComparer.Ordinal)];
         Assert.Equal(
             [
-                "CheckActionBinding", "DisposeAsync", "HandOffUrlActionAsync", "NotifyTrustChanged", "RequestActionRefreshAsync", "RequestReconciliation", "RequestRefresh",
+                "ApplyEnablement", "CheckActionBinding", "DisposeAsync", "HandOffUrlActionAsync", "NotifyTrustChanged", "RequestActionRefreshAsync", "RequestReconciliation", "RequestRefresh",
                 "RequestRescan", "RunCommandActionAsync", "SetEnabled", "StartAsync", "StopAsync", "WaitForChangeAsync",
             ],
             methods);

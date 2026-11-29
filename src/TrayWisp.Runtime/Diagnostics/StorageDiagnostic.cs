@@ -4,7 +4,7 @@ using TrayWisp.Core.Plugins;
 namespace TrayWisp.Runtime.Diagnostics;
 
 /// <summary>
-/// Stable identifiers for diagnostics of host storage locations and the run history (<c>TW800</c>-<c>TW849</c>). Numeric
+/// Stable identifiers for diagnostics of host storage locations, the run history and the plugin preferences (<c>TW800</c>-<c>TW849</c>). Numeric
 /// values are part of the documented format (see docs/diagnostics.md) and must not be renumbered.
 /// </summary>
 public enum StorageDiagnosticCode
@@ -65,10 +65,40 @@ public enum StorageDiagnosticCode
 
     /// <summary>No history exists yet (informational).</summary>
     HistoryNotFound = 821,
+
+    /// <summary>The plugin preferences could not be opened or read.</summary>
+    PreferencesUnreadable = 830,
+
+    /// <summary>The plugin preferences are not a valid version 1 file. They are never repaired or overwritten automatically.</summary>
+    PreferencesCorrupt = 831,
+
+    /// <summary>The plugin preferences have a schema version this TrayWisp does not support. They are never overwritten.</summary>
+    PreferencesUnsupportedVersion = 832,
+
+    /// <summary>The plugin preferences are, or would become, larger than <c>PluginPreferenceStore.MaxBytes</c>.</summary>
+    PreferencesTooLarge = 833,
+
+    /// <summary>The plugin preferences hold, or would hold, more than <c>PluginPreferenceStore.MaxRecords</c> records.</summary>
+    PreferencesTooManyRecords = 834,
+
+    /// <summary>The preference lock was not acquired within the lock timeout.</summary>
+    PreferencesLockTimeout = 835,
+
+    /// <summary>The preference lock file could not be opened.</summary>
+    PreferencesLockFailed = 836,
+
+    /// <summary>The updated preferences could not be written; the previous preferences are unchanged.</summary>
+    PreferencesWriteFailed = 837,
+
+    /// <summary>The preference was not stored: its root or identity is not supported, or the root overlaps the settings directory.</summary>
+    PreferenceRejected = 838,
+
+    /// <summary>No preferences exist yet, so every plugin is enabled (informational).</summary>
+    PreferencesNotFound = 839,
 }
 
 /// <summary>
-/// A diagnostic of a storage location or of the run history. Messages are English, never contain plugin output, and
+/// A diagnostic of a storage location, the run history or the plugin preferences. Messages are English, never contain plugin output, and
 /// quote paths with <see cref="PluginDiagnosticText.Quote"/>.
 /// </summary>
 /// <param name="Severity">How serious the diagnostic is.</param>

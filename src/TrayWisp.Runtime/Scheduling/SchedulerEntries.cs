@@ -5,8 +5,11 @@ using TrayWisp.Core.Trust;
 namespace TrayWisp.Runtime.Scheduling;
 
 // The mutable state of one tracked plugin. Owned by PluginScheduler and only read or written under its lock.
-internal sealed class PluginEntry(PluginDescriptor descriptor)
+internal sealed class PluginEntry(PluginDescriptor descriptor, long trackingInstance)
 {
+    // Identifies this entry among all entries the scheduler ever creates; never used again after the plugin's removal.
+    public long TrackingInstance { get; } = trackingInstance;
+
     public PluginDescriptor Descriptor { get; set; } = descriptor;
 
     public PluginId Id => Descriptor.Id;

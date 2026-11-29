@@ -44,8 +44,9 @@ Runtime (`TrayWisp.Runtime.Scheduling`):
 | `RequestRescan()` → `bool` | A discovery scan as soon as no reconciliation runs. **Discovery only:** it finds added, removed and renamed plugins and changed descriptors, not an edit that leaves the metadata unchanged. |
 | `RequestReconciliation()` → `bool` | A full reconciliation as soon as no reconciliation runs: a scan, then an authoritative trust check of every supported plugin, as the periodic one. The way to revalidate at once, for example after editing a plugin outside a watched folder. Unlike `NotifyTrustChanged()`, it withdraws output and cancels runs only for plugins whose check does not confirm their approval. |
 | `NotifyTrustChanged(pluginId)`, `NotifyTrustChanged()` → `PluginCommandStatus` | The host changed approvals (see [Trust integration](#trust-approval-and-revocation)). |
-| `SetEnabled(pluginId, enabled)` → `PluginCommandStatus` | In-memory enabling and disabling, for this instance. |
-| `PluginSchedulerOptions` | `MaxConcurrency`, `WatcherDebounce`, `WatcherMaxDelay`, `ReconciliationInterval`, `ShutdownTimeout`, `RunOptions` (see [Limits](#limits-and-defaults)). |
+| `SetEnabled(pluginId, enabled)` → `PluginCommandStatus` | In-memory enabling and disabling, for this instance. With `InitialEnablement`, also remembered for the identity (also an untracked one); what is applied is the resulting preferences (`AllDisabled`, `EnableRefused` at their capacity, below). |
+| `ApplyEnablement(enablement)` → `PluginCommandStatus` | Replaces the host's preferences and applies them to every tracked plugin, as `SetEnabled` does. |
+| `PluginSchedulerOptions` | `MaxConcurrency`, `WatcherDebounce`, `WatcherMaxDelay`, `ReconciliationInterval`, `ShutdownTimeout`, `RunOptions`, `InitialEnablement` (see [Limits](#limits-and-defaults)). |
 | `PluginSchedulerSnapshot`, `ScheduledPlugin`, `PluginRunSummary`, `PublishedPluginOutput`, `SchedulerDiscoveryState`, `PluginCleanupBlock`, `SchedulerStopResult` | Immutable results with internal constructors. |
 
 Core (`TrayWisp.Core.Scheduling`), pure: `SchedulerLifecycle`, `PluginPresence`, `PluginActivity`, `PluginEligibility`, `PluginScheduleStatus`, `RefreshTrigger`, `RefreshRequestStatus`, `PluginCommandStatus`, `PluginRunDisposition`, `PluginEligibilityFacts`, `PluginSchedulingPolicy` and `SchedulerDiagnostic`/`SchedulerDiagnosticCode`. Core reads no clock: Runtime measures time and applies the policy (`CoreIsolationTests`).
@@ -85,7 +86,8 @@ Each `ScheduledPlugin` separates **independent dimensions** instead of one large
 | `ManualRefreshPending`, `NextRefreshUtc`, `ConsecutiveFailures` | Schedule facts. `NextRefreshUtc` only for an eligible plugin, and only while the scheduler can still launch. |
 | `LastRun` | A bounded `PluginRunSummary` of the latest completed run only. |
 | `Output` | The current publishable output, or `null` (see [Output publication](#output-publication) for when retained output is withheld). |
-| `LifecycleRevision` | Increases with every invalidation, and with every suspension that cancels runs (root unavailable or replaced). |
+| `LifecycleRevision` | Increases with every invalidation, and with every suspension that cancels runs (root unavailable or replaced). Counted per tracked entry, so it repeats after a removal. |
+| `TrackingInstance` | Identifies one tracking of the plugin, from its discovery to its removal by a complete scan; never used again by this scheduler. Descriptive only. |
 
 `Status` (`PluginScheduleStatus`) is derived from them by `PluginSchedulingPolicy.GetStatus`: a reason that prevents launching always wins (`CleanupBlocked`, `UnsupportedLanguage`, `Disabled`, `Uncertain`, `AwaitingTrustCheck`, `PendingApproval`, `Unavailable`); otherwise `Running`, `Queued`, `Failed` (the last run failed or was not published) or `Idle`. Because it is derived, the dimensions cannot contradict it.
 
@@ -100,6 +102,7 @@ Each `ScheduledPlugin` separates **independent dimensions** instead of one large
 ## Scheduling policy
 
 - **Interval plugins** (`clock.5s.ps1`) use the `RefreshInterval` from the file name (250 ms to 30 days). An approved, enabled interval plugin is due **at once** when it is first discovered, newly approved (a new approval identity), or enabled.
+- **Preferences.** A host can pass `PluginSchedulerOptions.InitialEnablement` (`PluginEnablement`, immutable and bounded). Every entry gets its preference in the locked step that creates it, so a plugin disabled there is never due, eligible or launched, at startup or when it reappears after a removal. Preferences decide only whether a plugin takes part; they approve nothing and lift no cleanup block. Without them, new and returning plugins are enabled. They are bounded (4,096 exceptions to their default), so a change can have another result than was requested; every tracked entry always gets what the resulting preferences say, in the same locked step, as an entry discovered later does. Disabling one more plugin than can be recorded disables every plugin by the ordinary disabling semantics (output withdrawn, refreshes dropped, runs and command actions cancelled, cleanup blocks kept) and returns `AllDisabled`; enabling one more is refused, changes nothing and returns `EnableRefused`; both also for an untracked identity. Any other single change touches only its own entry. Loading and saving them is the host's ([plugin-management.md](plugin-management.md#preference-storage)).
 - **Manual-only plugins** (`hello.ps1`, no interval) run only after `RequestRefresh`. They never get automatic runs or automatic retries.
 - **Fixed delay.** The next automatic run is due one interval after the previous attempt **ended**, including process cleanup and the output check (`PluginSchedulingPolicy.GetNextAutomaticDelay`).
 - **No catch-up.** Missed intervals (sleep, suspension, a long run, a busy queue) are never made up: at most one run follows.
@@ -376,7 +379,7 @@ Nothing of this runs consumer code (cancellation callbacks, the URL handoff), fi
 
 ## Requirements for CLI and UI consumers
 
-The tray host (Phase 7) meets these; the management interface and status bar (Phases 8 and 9) must too. The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
+The tray host (Phase 7) and its management window (Phase 8) meet these; the status bar (Phase 9) must too. The Phase 6 CLI does not use the scheduler: each invocation makes its own trust checks and runs through the engine, so the per-instance guarantees below (no overlap, concurrency limit, cleanup blocking) do not coordinate separate CLI processes (see [cli.md](cli.md#cli-runs-and-the-scheduler)). A long-lived host must notice approvals and revocations made by CLI invocations through periodic reconciliation, because no notification reaches it.
 
 - Create one `PluginTrustService`, one `PluginExecutionService` on it and one `PluginScheduler` per root, for the host's lifetime. Never run a second scheduler for the same root.
 - Read `Snapshot`, wait with `WaitForChangeAsync(snapshot.Revision, token)`, and redraw from the newest snapshot; never cache output across revisions or treat it, or `ObservedTrustStatus`, as authorization.
@@ -390,7 +393,7 @@ The tray host (Phase 7) meets these; the management interface and status bar (Ph
 ## Remaining limitations
 
 - The CLI runs single plugins without the scheduler; only the tray host uses it, and the two are not coordinated (no IPC).
-- Enabled state and cleanup incidents are in memory only and per instance; there is no persistent settings subsystem. A plugin removed by a complete scan and reappearing is enabled again.
+- Enabled state and cleanup incidents are in memory only and per instance; the scheduler persists nothing. Without host preferences, a plugin removed by a complete scan and reappearing is enabled again.
 - Detection of external trust store changes and missed notifications is periodic (see [Detection latency](#detection-latency)).
 - A transient `PluginUnavailable` observation (for example a file briefly locked by another program during a periodic check) withdraws output and cancels a run; the plugin runs again once a later check approves it.
 - After a transient trust denial (unavailable store or file) that is not a stale observation, no extra check is requested: the plugin is found approved again by the next periodic reconciliation, a watcher hint or `RequestReconciliation`.

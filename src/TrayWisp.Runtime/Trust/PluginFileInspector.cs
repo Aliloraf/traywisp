@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
@@ -42,6 +43,35 @@ internal sealed class InspectedPlugin(PluginFingerprint plugin, string filePath,
     }
 }
 
+// The bytes of a source review, captured by the inspection's hashing loop. Holds at most limit bytes: a file of which more
+// bytes are read overflows it, and nothing of that file is kept. Created only for a source review; ordinary inspections and
+// trust checks capture nothing.
+internal sealed class SourceCapture(int limit)
+{
+    private readonly ArrayBufferWriter<byte> _bytes = new();
+
+    public bool Overflowed { get; private set; }
+
+    public ReadOnlySpan<byte> Bytes => _bytes.WrittenSpan;
+
+    public void Append(ReadOnlySpan<byte> chunk)
+    {
+        if (Overflowed)
+        {
+            return;
+        }
+
+        if (chunk.Length > limit - _bytes.WrittenCount)
+        {
+            Overflowed = true;
+            _bytes.Clear();
+            return;
+        }
+
+        _bytes.Write(chunk);
+    }
+}
+
 // Validates one plugin's root and path and fingerprints its content. See docs/trust-model.md
 // ("Filesystem validation" and "Fingerprinting") for the rules this implements.
 [SupportedOSPlatform("windows")]
@@ -61,7 +91,14 @@ internal sealed class PluginFileInspector(TrustTestHooks? hooks)
     /// renaming) open until it is disposed, so callers can make and save their decision while the inspected
     /// state is pinned.
     /// </summary>
-    public TrustFailure? Inspect(PluginTrustKey key, CancellationToken cancellationToken, out InspectedPlugin? result)
+    public TrustFailure? Inspect(PluginTrustKey key, CancellationToken cancellationToken, out InspectedPlugin? result) =>
+        Inspect(key, capture: null, cancellationToken, out result);
+
+    /// <summary>
+    /// As <see cref="Inspect(PluginTrustKey, CancellationToken, out InspectedPlugin?)"/>; when <paramref name="capture"/> is
+    /// not <see langword="null"/>, it also receives the very bytes that are hashed, from the same reads of the same handle.
+    /// </summary>
+    public TrustFailure? Inspect(PluginTrustKey key, SourceCapture? capture, CancellationToken cancellationToken, out InspectedPlugin? result)
     {
         result = null;
         var held = new List<SafeFileHandle>();
@@ -122,7 +159,7 @@ internal sealed class PluginFileInspector(TrustTestHooks? hooks)
 
             hooks?.PluginOpened?.Invoke();
 
-            problem = Hash(file, key.Id.Value, cancellationToken, out ContentFingerprint? fingerprint, out long length);
+            problem = Hash(file, key.Id.Value, capture, cancellationToken, out ContentFingerprint? fingerprint, out long length);
             if (problem is not null)
             {
                 return problem;
@@ -385,7 +422,7 @@ internal sealed class PluginFileInspector(TrustTestHooks? hooks)
 
     // Hashes the whole file through the open handle, reading at most MaxPluginFileBytes + 1 bytes, so a file
     // that is, or grows, larger than the limit is rejected rather than hashed in part.
-    private TrustFailure? Hash(SafeFileHandle file, string relative, CancellationToken cancellationToken, out ContentFingerprint? fingerprint, out long total)
+    private TrustFailure? Hash(SafeFileHandle file, string relative, SourceCapture? capture, CancellationToken cancellationToken, out ContentFingerprint? fingerprint, out long total)
     {
         fingerprint = null;
         total = 0;
@@ -418,6 +455,7 @@ internal sealed class PluginFileInspector(TrustTestHooks? hooks)
                 }
 
                 hash.AppendData(buffer, 0, read);
+                capture?.Append(buffer.AsSpan(0, read));
                 hooks?.ChunkHashed?.Invoke(total);
             }
 

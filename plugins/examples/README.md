@@ -2,7 +2,7 @@
 
 These scripts show the plugin file format described in [docs/plugin-format.md](../../docs/plugin-format.md).
 
-> `traywisp run` can run these examples once you copy them to your plugin directory, review and approve them, and the interpreter is installed (see the quick start in the [README](../../README.md#quick-start-with-the-cli) and [docs/cli.md](../../docs/cli.md)). The desktop tray host shows them too: one icon per plugin, its title as the tooltip and its menu on right-click (see [docs/desktop-tray.md](../../docs/desktop-tray.md#walkthrough) for a walkthrough). PowerShell examples are subject to your execution policy, which TrayWisp never changes.
+> `traywisp run` can run these examples once you copy them to your plugin directory, review and approve them, and the interpreter is installed (see the quick start in the [README](../../README.md#quick-start-with-the-cli) and [docs/cli.md](../../docs/cli.md)). The desktop tray host shows them too: one icon per plugin, its title as the tooltip and its menu on right-click (see [docs/desktop-tray.md](../../docs/desktop-tray.md#walkthrough) for a walkthrough). The tray's management window can review and approve them ([docs/plugin-management.md](../../docs/plugin-management.md)); they are ASCII, so it shows them exactly as every interpreter reads them. PowerShell examples are subject to your execution policy, which TrayWisp never changes.
 
 | File | Language | Refresh | Metadata namespace |
 | --- | --- | --- | --- |

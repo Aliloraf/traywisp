@@ -303,11 +303,16 @@ public sealed partial class PluginScheduler
                 continue;
             }
 
-            // New: due at once for an interval plugin, but not launched before its trust check approves it.
-            var added = new PluginEntry(descriptor) { TrustCheckRequested = descriptor.FileName.ExecutionSupport == PluginExecutionSupport.Supported };
+            // New: due at once for an interval plugin, but not launched before its trust check approves it. The host's
+            // preference applies before the entry exists for anyone else: a disabled plugin is never due or eligible.
+            var added = new PluginEntry(descriptor, ++_trackingSequence)
+            {
+                Enabled = _enablement?.IsEnabled(descriptor.Id) ?? true,
+                TrustCheckRequested = descriptor.FileName.ExecutionSupport == PluginExecutionSupport.Supported,
+            };
             added.AwaitingTrustCheck = added.TrustCheckRequested;
             _plugins.Add(descriptor.Id, added);
-            SetDue(added, now, immediate: true);
+            SetDue(added, now, immediate: true, clear: !added.Enabled);
         }
 
         if (untracked > 0 && _untracked == 0)

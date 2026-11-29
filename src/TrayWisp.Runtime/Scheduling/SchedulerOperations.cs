@@ -73,6 +73,8 @@ internal sealed class ProductionSchedulerOperations(PluginExecutionService execu
 {
     private readonly PluginTrustService _trust = execution.TrustService;
 
+    public PluginTrustService TrustService => _trust;
+
     public override RootValidation ValidateRoot(PluginRoot root, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

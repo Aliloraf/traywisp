@@ -91,9 +91,13 @@ public sealed partial class PluginScheduler : IAsyncDisposable
     private int _undisposedAttemptSources;
     private readonly TaskCompletionSource _initialPass = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // The host's preferences for newly tracked plugins, or null when the host has none.
+    private PluginEnablement? _enablement;
+
     private SchedulerLifecycle _lifecycle = SchedulerLifecycle.NotStarted;
     private bool _executionHalted;
     private long _attemptSequence;
+    private long _trackingSequence;
     private long _revision;
     private long _droppedDiagnostics;
     private long _retainedOutputCost;
@@ -178,6 +182,7 @@ public sealed partial class PluginScheduler : IAsyncDisposable
         _incompleteRetry = ToTicks(IncompleteScanRetryDelay);
         _minimumRelaunch = ToTicks(PluginSchedulingPolicy.MinimumRelaunchDelay);
         _shutdownTimeout = options.ShutdownTimeout;
+        _enablement = options.InitialEnablement;
         _maxTracked = hooks?.MaxTrackedPlugins ?? MaxTrackedPlugins;
         _maxOutputCost = hooks?.MaxRetainedOutputCost ?? MaxRetainedOutputCost;
         _maxCleanupIncidents = hooks?.MaxCleanupIncidents ?? MaxCleanupIncidents;
@@ -528,10 +533,18 @@ public sealed partial class PluginScheduler : IAsyncDisposable
 
     /// <summary>
     /// Enables or disables a plugin, in memory, for this scheduler instance. Disabling withdraws its output, cancels an
-    /// active run and drops a pending manual refresh. Enabling makes an interval plugin due at once and resets its backoff.
-    /// The state is kept while the plugin is tracked, including while its presence is uncertain; a plugin that is removed
-    /// by a complete scan and appears again is enabled.
+    /// active run and drops a pending manual refresh. Enabling makes an interval plugin due at once and resets its backoff;
+    /// it approves nothing and lifts no cleanup block. The state is kept while the plugin is tracked, including while its
+    /// presence is uncertain.
     /// </summary>
+    /// <remarks>
+    /// Without <see cref="PluginSchedulerOptions.InitialEnablement"/>, a plugin that is removed by a complete scan and appears
+    /// again is enabled. With it, the change is also remembered for the identity, so the plugin reappears as it was set; this
+    /// holds for an identity that is not tracked now, too (the result is still <see cref="PluginCommandStatus.UnknownPlugin"/>).
+    /// What is applied is the resulting preferences, not the request. When they are full, disabling one more plugin disables
+    /// every plugin at once (<see cref="PluginCommandStatus.AllDisabled"/>), and enabling one more is refused and changes
+    /// nothing (<see cref="PluginCommandStatus.EnableRefused"/>); both also for an identity that is not tracked.
+    /// </remarks>
     public PluginCommandStatus SetEnabled(PluginId pluginId, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(pluginId);
@@ -542,31 +555,9 @@ public sealed partial class PluginScheduler : IAsyncDisposable
             {
                 status = PluginCommandStatus.NotRunning;
             }
-            else if (!_plugins.TryGetValue(pluginId, out PluginEntry? entry))
-            {
-                status = PluginCommandStatus.UnknownPlugin;
-            }
-            else if (entry.Enabled == enabled)
-            {
-                status = PluginCommandStatus.Unchanged;
-            }
             else
             {
-                entry.Enabled = enabled;
-                if (enabled)
-                {
-                    entry.ConsecutiveFailures = 0;
-                    SetDue(entry, Now(), immediate: true);
-                }
-                else
-                {
-                    entry.ManualPending = false;
-                    SetDue(entry, Now(), immediate: false, clear: true);
-                    Invalidate(entry, requestTrustCheck: false);
-                }
-
-                MarkChanged(entry);
-                status = PluginCommandStatus.Applied;
+                status = SetPreferenceLocked(pluginId, enabled);
             }
 
             Commit();
@@ -574,6 +565,95 @@ public sealed partial class PluginScheduler : IAsyncDisposable
 
         RequestPump();
         return status;
+    }
+
+    /// <summary>
+    /// Replaces the host's preferences (<see cref="PluginSchedulerOptions.InitialEnablement"/>), for example after they could
+    /// be read again, and applies them to every tracked plugin as <see cref="SetEnabled"/> does.
+    /// </summary>
+    public PluginCommandStatus ApplyEnablement(PluginEnablement enablement)
+    {
+        ArgumentNullException.ThrowIfNull(enablement);
+        PluginCommandStatus status;
+        lock (_gate)
+        {
+            if (_lifecycle != SchedulerLifecycle.Running)
+            {
+                status = PluginCommandStatus.NotRunning;
+            }
+            else
+            {
+                _enablement = enablement;
+                status = ApplyToEntriesLocked(enablement) ? PluginCommandStatus.Applied : PluginCommandStatus.Unchanged;
+            }
+
+            Commit();
+        }
+
+        RequestPump();
+        return status;
+    }
+
+    // Changes the preference of one plugin. The preferences are bounded, so the outcome can differ from the request; every
+    // tracked entry always gets what the resulting preferences say, as an entry discovered later does.
+    private PluginCommandStatus SetPreferenceLocked(PluginId pluginId, bool enabled)
+    {
+        _plugins.TryGetValue(pluginId, out PluginEntry? entry);
+        if (_enablement is { } previous)
+        {
+            PluginEnablement effective = previous.With(pluginId, enabled);
+            _enablement = effective;
+            if (effective.EnabledByDefault != previous.EnabledByDefault)
+            {
+                // Full: every plugin is disabled now. The only change that concerns other plugins than the requested one.
+                ApplyToEntriesLocked(effective);
+                return PluginCommandStatus.AllDisabled;
+            }
+
+            if (effective.IsEnabled(pluginId) != enabled)
+            {
+                return PluginCommandStatus.EnableRefused;
+            }
+        }
+
+        return entry is null ? PluginCommandStatus.UnknownPlugin
+            : SetEnabledLocked(entry, enabled) ? PluginCommandStatus.Applied
+            : PluginCommandStatus.Unchanged;
+    }
+
+    private bool ApplyToEntriesLocked(PluginEnablement enablement)
+    {
+        bool changed = false;
+        foreach (PluginEntry entry in _plugins.Values)
+        {
+            changed |= SetEnabledLocked(entry, enablement.IsEnabled(entry.Id));
+        }
+
+        return changed;
+    }
+
+    private bool SetEnabledLocked(PluginEntry entry, bool enabled)
+    {
+        if (entry.Enabled == enabled)
+        {
+            return false;
+        }
+
+        entry.Enabled = enabled;
+        if (enabled)
+        {
+            entry.ConsecutiveFailures = 0;
+            SetDue(entry, Now(), immediate: true);
+        }
+        else
+        {
+            entry.ManualPending = false;
+            SetDue(entry, Now(), immediate: false, clear: true);
+            Invalidate(entry, requestTrustCheck: false);
+        }
+
+        MarkChanged(entry);
+        return true;
     }
 
     // Completes when no pump, reconciliation, dispatch or completion is in progress: every active attempt is inside the
@@ -600,6 +680,10 @@ public sealed partial class PluginScheduler : IAsyncDisposable
             await pulse.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         }
     }
+
+    // The trust service every trust check of this scheduler uses; null with test operations. For tests only: hosts use the
+    // service they created the execution service with.
+    internal PluginTrustService? TrustService => (_ops as ProductionSchedulerOperations)?.TrustService;
 
     // The cancellation sources not disposed yet: the number of attempts' sources, and whether the scheduler's own. For
     // tests only.
@@ -1034,6 +1118,7 @@ public sealed partial class PluginScheduler : IAsyncDisposable
             entry.LastRun,
             IsPublishable(entry) ? entry.Output : null,
             entry.Revision,
+            entry.TrackingInstance,
             attached && attempt!.Kind == AttemptKind.CommandAction);
     }
 

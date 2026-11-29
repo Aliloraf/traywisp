@@ -49,23 +49,24 @@ TrayWisp.Desktop.exe --help
 | Argument | Meaning |
 | --- | --- |
 | `--root PATH` | The plugin folder. Default `%LOCALAPPDATA%\TrayWisp\plugins`. Never created. |
-| `--data-dir PATH` | TrayWisp's data folder: approvals in `PATH\trust\approvals.json`, the (CLI's) run history in `PATH\diagnostics`. Default `%LOCALAPPDATA%\TrayWisp`. |
+| `--data-dir PATH` | TrayWisp's data folder: approvals in `PATH\trust\approvals.json`, the (CLI's) run history in `PATH\diagnostics`, plugin preferences in `PATH\settings\plugins.json`. Default `%LOCALAPPDATA%\TrayWisp`. |
 | `--powershell PATH`, `--python PATH`, `--node PATH` | Use exactly this interpreter (fully qualified local `.exe`); no fallback, as in the CLI. |
 | `--help`, `-h`, `/?` | Show the usage and exit. |
 
-These are the CLI's locations and rules ([cli.md](cli.md#locations)), so `traywisp` and the tray see the same plugins and approvals by default. Values follow as the next argument or after `=`; options are matched exactly (no abbreviations or case variants), may appear once each, and at most 16 arguments of at most 8,192 characters (no NUL) are accepted. Nothing is expanded: no environment variables, `~`, relative or drive-relative paths. There is no configuration file and nothing plugin-controlled is configuration.
+These are the CLI's locations and rules ([cli.md](cli.md#locations)), so `traywisp` and the tray see the same plugins and approvals by default. Values follow as the next argument or after `=`; options are matched exactly (no abbreviations or case variants), may appear once each, and at most 16 arguments of at most 8,192 characters (no NUL) are accepted. Nothing is expanded: no environment variables, `~`, relative or drive-relative paths. There is no configuration file (the preferences only say which plugins are disabled), and nothing plugin-controlled is configuration.
 
 Validation order, all before any scheduler exists:
 
 1. **Syntax** (no file system access): paths must follow the `PluginRoot` rules (fully qualified local drive paths; no `.` or `..` segments, doubled separators, UNC, device or alternate-data-stream paths); interpreter paths the engine's configured-interpreter rule.
 2. **Single-instance ownership** (see below).
-3. On a thread-pool thread: the storage overlap check (the trust and diagnostics folders must not lie inside the plugin folder or contain it), the plugin folder with `PluginRootValidation` (drive type, then the directory chain without following links, then the short-name check), and the approval store folder with `StorageLocation` (read-only). Then the services are created.
+3. On a thread-pool thread: the storage overlap check (the trust, diagnostics and settings folders must not lie inside the plugin folder or contain it), the plugin folder with `PluginRootValidation` (drive type, then the directory chain without following links, then the short-name check), and the approval store folder with `StorageLocation` (read-only). Then the services are created.
 
 | Condition | Result |
 | --- | --- |
 | Invalid arguments | Message box with the usage, exit code `2`. Argument values are never repeated. |
 | Plugin folder missing or temporarily inaccessible | Starts, with a warning (notification and host diagnostic `TW904`). The scheduler retries every 5 seconds and recovers when the folder appears. TrayWisp never creates it. |
 | Plugin folder unsafe (a link, junction, alias, remote, case-sensitive, not a directory) | Fails closed: message box, exit code `1`. |
+| Plugin preferences unreadable (corrupt, newer version, unsafe, locked) | Starts with **every plugin disabled** (`TW994`, notification, banner in the management window) until they can be read. Never repaired. |
 | Storage overlapping the plugin folder, unusable approval store folder, no `%LOCALAPPDATA%` without explicit paths | Fails closed: message box, exit code `1`. |
 
 Startup creates, repairs or resets nothing: no plugin folder, no approval store, no example plugins. The trust store's lock file and folder are created by the trust service when it first checks an approval, exactly as for the CLI. The tray does not write the run history (see [Diagnostics](#diagnostics)).
@@ -163,6 +164,7 @@ Plugin: <identity>                          (TrayWisp, disabled header)
 ───────
 Status: <status>                            (TrayWisp)
 Refresh now                                 (TrayWisp, enabled while the plugin is eligible)
+Manage this plugin…                         (TrayWisp, opens the management window)
 Plugin information…                         (TrayWisp)
 How to approve this plugin…                 (TrayWisp, only while approval is required)
 ```
@@ -200,6 +202,7 @@ Plugins: N · P pending approval · R running or queued · E with problems
 [Plugin folder unavailable; TrayWisp keeps retrying] [N plugin(s) not tracked] [N unconfirmed cleanup(s)]
 Plugin folder: <path>
 ───────
+Manage plugins…                             (plugin-management.md)
 Reconcile now                               (scan and check every approval now)
 More plugins (N without an icon) ▸          (only above the icon budget)
 Approval help…
@@ -208,9 +211,9 @@ About and status…
 Exit TrayWisp
 ```
 
-Windows are small WPF windows with read-only, selectable text: About and status (paths, counts, slots, unconfirmed cleanups, the latest scheduler and host diagnostics), Plugin information (full identity, folder, status, eligibility, approval check, refresh interval, the last run's disposition and diagnostic codes), Approval help (the CLI commands to inspect, review and approve, see below) and action confirmations. **At most four windows exist**: one Plugin information, one About and status, one Approval help, and one confirmation. Asking for another plugin's information replaces the content of the one window; nothing is kept per plugin, so plugins that come and go cannot accumulate windows or handlers (tested with hundreds of identities). Plugin information and About and status say which snapshot they show (time and revision): they are historical and never update; open them again for the current state. A plugin that is no longer tracked is described as such. A window is owned until it has ended: one that cannot be closed keeps its place (reported as `TW990` when no caller gets the failure), closing it is tried again, and no second window of its kind is created meanwhile; an information window that still exists is reused. A confirmation answers "yes" only if its confirming button was pressed and its window then closed without a failure; one that cannot be shown or closed, is replaced or is cancelled answers "no", and its buttons can no longer confirm anything. There is no management dashboard, approval form, enable/disable setting, plugin installation, editing, history browser or layout editor (Phase 8 and later), and no "open plugin folder" command.
+Windows are small WPF windows with read-only, selectable text: About and status (paths, counts, slots, unconfirmed cleanups, the latest scheduler and host diagnostics), Plugin information (full identity, folder, status, eligibility, approval check, refresh interval, the last run's disposition and diagnostic codes), Approval help (the CLI commands to inspect, review and approve, see below) and action confirmations. **At most four windows exist** here: one Plugin information, one About and status, one Approval help, and one confirmation; plugin management adds at most two, its window and its own confirmation ([plugin-management.md](plugin-management.md#windows-and-operations)). Asking for another plugin's information replaces the content of the one window; nothing is kept per plugin, so plugins that come and go cannot accumulate windows or handlers (tested with hundreds of identities). Plugin information and About and status say which snapshot they show (time and revision): they are historical and never update; open them again for the current state. A plugin that is no longer tracked is described as such. A window is owned until it has ended: one that cannot be closed keeps its place (reported as `TW990` when no caller gets the failure), closing it is tried again, and no second window of its kind is created meanwhile; an information window that still exists is reused. A confirmation answers "yes" only if its confirming button was pressed and its window then closed without a failure; one that cannot be shown or closed, is replaced or is cancelled answers "no", and its buttons can no longer confirm anything. Approval, enabling and disabling, and history are in the management window (Phase 8). There is no plugin installation, editing or layout editor, and no "open plugin folder" command.
 
-**Approval help** explains that approvals are made with the CLI in this version and shows `traywisp inspect -- '<identity>'` and `traywisp approve --sha256 FINGERPRINT -- '<identity>'` (with `--root`/`--data-dir` when the host uses explicit locations). The fingerprint is always a placeholder: TrayWisp never fills it in. An identity or path that cannot be shown safely inside single quotes is replaced by a placeholder too.
+**Approval help** points to the management window and shows the CLI's way: `traywisp inspect -- '<identity>'` and `traywisp approve --sha256 FINGERPRINT -- '<identity>'` (with `--root`/`--data-dir` when the host uses explicit locations). The fingerprint is always a placeholder: TrayWisp never fills it in. An identity or path that cannot be shown safely inside single quotes is replaced by a placeholder too.
 
 ## Approval changes made with the CLI
 
@@ -228,7 +231,7 @@ Exit starts one coordinated shutdown, shared by concurrent, repeated and nested 
 2. **Cancel first**, before any native step that could fail: the action in progress (from here on no URL handoff can begin, and a pending confirmation starts nothing); then `PluginScheduler.StopAsync`, whose synchronous part withdraws all output and signals the cancellation of every run and action at once; then the snapshot observer (a queued delivery applies nothing). The host's cancellation is delivered with `CancelAsync`: the token is cancelled at once, its callbacks run on the thread pool, and one that blocks or throws cannot hold the UI thread or stop anything else.
 3. Close menus and windows (a pending confirmation answers "no").
 4. Wait for the scheduler's bounded shutdown (default 15 s).
-5. Wait for the work the scheduler does not own, with the host's own deadline: **5 seconds from the shutdown request, and at least 1 second after the scheduler's result** (in which the outcome of a program that has just ended is reported). This covers a URL's authorization and handoff, the confirmation, the delivery of the cancellation, and the observer.
+5. Wait for the work the scheduler does not own, with the host's own deadline: **5 seconds from the shutdown request, and at least 1 second after the scheduler's result** (in which the outcome of a program that has just ended is reported). This covers a URL's authorization and handoff, the confirmation, the delivery of the cancellation, the observer, and management operations ([plugin-management.md](plugin-management.md#shutdown)).
 6. Dispose every icon and menu, then (in the application) the shared icons, then release single-instance ownership on the UI thread, then shut down WPF.
 
 Every native step in 3 and 6 is attempted independently; a failure is recorded (`TW983`, names only) and stops nothing else. What could not be removed or closed stays owned and is tried again by the host's and the shell's disposal. The lock is released on the UI thread whatever else failed.
@@ -262,6 +265,7 @@ Host diagnostics `TW900`–`TW999`, kept in memory only (the latest 64, with a `
 | `TW922` | An action was refused or cancelled because TrayWisp is exiting. |
 | `TW923` | An action was rejected (plugin not eligible, scheduler not running, unexpected failure). |
 | `TW930` | The authoritative trust check at activation denied the action, a refresh, or a follow-up refresh. |
+| `TW931`–`TW936`, `TW984`, `TW991`–`TW997` | Plugin management, see [plugin-management.md](plugin-management.md#diagnostic-codes). |
 | `TW940` | The action's target is not supported (URL or program policy). |
 | `TW941` | `terminal=true` is not supported. |
 | `TW945` | The user did not confirm; nothing was done. |
@@ -297,7 +301,7 @@ Scheduler (`TW700`–`TW799`), execution (`TW600`–`TW699`) and trust (`TW500`�
 | Balloon title / text | 63 / 255 characters |
 | Host diagnostics | 64 |
 | Actions in progress | 1 per host |
-| Windows | 4: one per information kind (3) and one confirmation |
+| Windows | 4: one per information kind (3) and one confirmation; 6 with plugin management |
 | Shutdown wait for host work | 5 s from the request, at least 1 s after the scheduler's result |
 | Startup arguments | 16, each at most 8,192 characters |
 
@@ -363,6 +367,6 @@ PowerShell samples run under your effective execution policy, which TrayWisp nei
 - Plugins beyond the 64th have no icon; long menus are cut with a visible note.
 - Formatting other than trim, length, disabled, checked and tooltips is ignored; title rotation is not implemented.
 - Lookalike Unicode characters are not detected.
-- Approval and revocation are CLI-only in this phase, and the tray learns of them by reconciliation (or at the next action).
+- Approvals and revocations made with the CLI are learned by reconciliation (or at the next action); ones made in the management window take effect at once.
 - The single-instance lock covers one user in one session; it does not coordinate CLI runs.
 - Session end and forced termination get best-effort cleanup only.
