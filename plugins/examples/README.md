@@ -8,9 +8,14 @@ These scripts show the plugin file format described in [docs/plugin-format.md](.
 | --- | --- | --- | --- |
 | `clock.1m.ps1` | PowerShell | every minute | `traywisp` |
 | `day-progress.10m.py` | Python | every 10 minutes | `xbar` |
+| `cpu.1m.py` | Python | every minute | `xbar` |
+| `memory.1m.py` | Python | every minute | `xbar` |
+| `battery.5m.py` | Python | every 5 minutes | `xbar` |
 | `hello.js` | JavaScript | manual (no interval) | `traywisp` |
 
-The scripts are harmless. They read the local clock and print text. They do not touch files or the network, and they need nothing beyond their interpreter.
+The scripts are harmless. They read the local clock, or the processor, memory or battery state from Windows (`GetSystemTimes`, `GlobalMemoryStatusEx`, `GetSystemPowerStatus` through Python's `ctypes`), and print text. They do not touch files or the network, and they need nothing beyond their interpreter. `cpu.1m.py` takes a second, because it compares two readings. A computer without a battery shows `No battery`. These three run on Windows only.
+
+They suit the [status bar](../../docs/status-bar.md): its document has a [sample layout](../../docs/status-bar.md#settings-file). Adding a plugin to the status bar does not approve it; review and approve it as usual.
 
 Output follows the SwiftBar/xbar text style: the first line is the title, and lines after `---` are menu items (see [docs/output-protocol.md](../../docs/output-protocol.md)).
 

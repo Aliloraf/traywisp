@@ -12,8 +12,8 @@ This roadmap is **tentative**. Scope and order beyond the current phase may chan
 | 5 | Scheduling and hot reload | **Complete** |
 | 6 | CLI and plugin diagnostics | **Complete** |
 | 7 | Native Windows system tray | **Complete** |
-| 8 | Plugin management interface | **Implemented** (awaiting review) |
-| 9 | Customizable status bar | Planned |
+| 8 | Plugin management interface | **Complete** |
+| 9 | Customizable status bar | **Implemented** (awaiting review) |
 | 10 | Extended plugin protocol and ecosystem | Planned |
 | 11 | Performance, security audit, packaging and release | Planned |
 
@@ -141,7 +141,7 @@ Specified in [desktop-tray.md](desktop-tray.md) and [output-actions.md](output-a
 
 Not in Phase 7: approval or revocation in the UI, persistent enable/disable, plugin installation, a management dashboard, title rotation, colour and font rendering, `terminal=true`, bare command names and `PATH` lookup for actions, autostart, IPC with the CLI, a status bar, run-history writing by the tray, manual GUI verification.
 
-## Phase 8: Plugin management interface (implemented)
+## Phase 8: Plugin management interface (complete)
 
 Specified in [plugin-management.md](plugin-management.md).
 
@@ -156,10 +156,21 @@ Specified in [plugin-management.md](plugin-management.md).
 
 Not in Phase 8: a persistent history of scheduled runs, bulk approval, a plugin editor, downloads or updates, a settings dialog, theming options, status bar, autostart, IPC, manual GUI verification.
 
-## Phase 9: Customizable status bar
+## Phase 9: Customizable status bar (implemented, awaiting review)
 
-- A separate display surface for persistent text widgets, which the Windows notification area cannot provide.
-- Decides between an app bar and a floating window, defines multi-monitor behaviour, and adds layout and appearance customization.
+Specified in [status-bar.md](status-bar.md).
+
+- A separate display surface for persistent text widgets, which the Windows notification area cannot provide: an optional bar, off by default, of plugin titles in left, center and right groups, as another presentation of the one scheduler's published output.
+- **Decision: a floating window.** Reserving screen space with an app bar is deferred: its cleanup and renegotiation depend on shell behaviour that cannot be verified without registering real app bars.
+- Multi-monitor behaviour: the primary, one selected (never substituted) or all monitors (at most 8), followed by coalesced display events; per-monitor DPI awareness (version 2) with exact physical-pixel geometry; a conservative foreground-window rule that hides a bar where an application is fullscreen.
+- Core: validated immutable settings, layout editing, the three-group layout and overflow policy, monitor selection, geometry and the fullscreen rule, all pure.
+- Runtime: `StatusBarStore` (`settings\status-bar.json`: one entry per plugin folder, strict, versioned, bounded, locked, atomically replaced, never repaired, with conflict detection for concurrent edits).
+- Desktop: one controller owning every bar window, a WPF bar whose elements are updated in place with fresh bindings, native menus from the tray's models, actions through the shared `ActionCoordinator`, one settings window with a draft and a preview, entries in the tray menu and the management window, and shutdown integrated into the host's.
+- Examples: `cpu.1m.py`, `memory.1m.py`, `battery.5m.py`.
+- Diagnostics `TW840`–`TW849` and `TW1000`–`TW1049`.
+- Tests in Core, Runtime and Desktop, with fake monitors and windows, real files, and the real WPF elements laid out without being shown.
+
+Not in Phase 9: app bars, layouts per monitor, drag and drop, title rotation, images, themes beyond light, dark and own colours, the JSON output protocol, autostart, IPC, manual GUI verification.
 
 ## Phase 10: Extended plugin protocol and ecosystem
 

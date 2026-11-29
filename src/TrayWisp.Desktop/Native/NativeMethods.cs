@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace TrayWisp.Desktop.Native;
 
-// The only native calls of the desktop host. Everything else uses Windows Forms and WPF.
+// The native calls of the tray and the windows; the status bar's are in NativeMethods.StatusBar.cs. Everything else uses Windows
+// Forms and WPF.
 internal static partial class NativeMethods
 {
     // Releases an icon handle created by Bitmap.GetHicon (Icon.FromHandle does not own it).

@@ -1,0 +1,4 @@
+RAM 61%
+---
+In use: 9.8 GiB
+Total: 15.9 GiB

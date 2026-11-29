@@ -4,7 +4,7 @@ using TrayWisp.Core.Plugins;
 namespace TrayWisp.Runtime.Diagnostics;
 
 /// <summary>
-/// Stable identifiers for diagnostics of host storage locations, the run history and the plugin preferences (<c>TW800</c>-<c>TW849</c>). Numeric
+/// Stable identifiers for diagnostics of host storage locations, the run history, the plugin preferences and the status bar settings (<c>TW800</c>-<c>TW849</c>). Numeric
 /// values are part of the documented format (see docs/diagnostics.md) and must not be renumbered.
 /// </summary>
 public enum StorageDiagnosticCode
@@ -95,10 +95,40 @@ public enum StorageDiagnosticCode
 
     /// <summary>No preferences exist yet, so every plugin is enabled (informational).</summary>
     PreferencesNotFound = 839,
+
+    /// <summary>The status bar settings could not be opened or read.</summary>
+    StatusBarUnreadable = 840,
+
+    /// <summary>The status bar settings are not a valid version 1 file. They are never repaired or overwritten automatically.</summary>
+    StatusBarCorrupt = 841,
+
+    /// <summary>The status bar settings have a schema version this TrayWisp does not support. They are never overwritten.</summary>
+    StatusBarUnsupportedVersion = 842,
+
+    /// <summary>The status bar settings are, or would become, larger than <c>StatusBarStore.MaxBytes</c>.</summary>
+    StatusBarTooLarge = 843,
+
+    /// <summary>The status bar settings hold, or would hold, more than <c>StatusBarStore.MaxRoots</c> plugin roots.</summary>
+    StatusBarTooManyRoots = 844,
+
+    /// <summary>The status bar lock could not be acquired: it was not released within the lock timeout, or could not be opened.</summary>
+    StatusBarLockFailed = 845,
+
+    /// <summary>The updated status bar settings could not be written; the previous settings are unchanged.</summary>
+    StatusBarWriteFailed = 846,
+
+    /// <summary>The settings were not stored: they are not acceptable, or the root overlaps the settings directory.</summary>
+    StatusBarRejected = 847,
+
+    /// <summary>The settings were not stored: the stored ones were changed since they were read.</summary>
+    StatusBarConflict = 848,
+
+    /// <summary>No status bar settings exist for this plugin root, so the status bar is disabled (informational).</summary>
+    StatusBarNotFound = 849,
 }
 
 /// <summary>
-/// A diagnostic of a storage location, the run history or the plugin preferences. Messages are English, never contain plugin output, and
+/// A diagnostic of a storage location, the run history, the plugin preferences or the status bar settings. Messages are English, never contain plugin output, and
 /// quote paths with <see cref="PluginDiagnosticText.Quote"/>.
 /// </summary>
 /// <param name="Severity">How serious the diagnostic is.</param>

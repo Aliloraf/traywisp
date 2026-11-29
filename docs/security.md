@@ -242,6 +242,18 @@ The management window (Phase 8, specified in [plugin-management.md](plugin-manag
 - **The plugin folder is never written to.** Importing and removing files stays manual.
 - **Bounded and honest:** one changing operation at a time, bound to the identity that started it; stale results are discarded; partial outcomes and outstanding operations at exit are reported.
 
+## Status bar (implemented)
+
+The status bar (Phase 9, specified in [status-bar.md](status-bar.md)) is another presentation of the tray host's snapshots and adds no execution or trust path:
+
+- **Only published output.** It keeps no output; what the scheduler withdraws disappears with the same snapshot, together with its bindings. A bar that cannot be updated is closed rather than left showing withdrawn output.
+- **The same authorization.** Titles and menus carry `OutputActionBinding`s of the exact published item; they go through the one `ActionCoordinator` and the scheduler's checks and confirmations, one external action at a time over tray and bars. A pressed title acts on what was pressed, or is refused as stale; a replacement with the same text is never taken in its place. A click of a menu that TrayWisp has closed, or of a bar that is hidden, misplaced, retired or stopped, is dropped before that, also when it was already queued or the menu could not be closed.
+- **Settings are no permission.** `status-bar.json` names identities and looks only, per plugin folder. Adding a widget approves and enables nothing; a returning plugin passes the scheduler's checks. The file is strict, bounded, locked, atomically replaced and never repaired; an edit never overwrites settings it did not start from.
+- **Untrusted text stays text.** Titles, tooltips and menu labels are assigned to plain-text properties; no markup, access keys, images, fonts files or URLs are interpreted. A font hint is used only if it is exactly an installed family's name. TrayWisp's own controls have a shape that plugin content never gets.
+- **No global effect.** No app bar, no work-area change, no hooks, no injection, no change of other windows. The foreground window is observed by geometry only (no title, process or content), once per second, and nothing about it is kept.
+
+Limitations: a topmost bar covers the edge of other windows and may cover a fullscreen application that is not recognized; monitor identities are not guaranteed by Windows; an approved plugin can print any title, including one that imitates other text.
+
 ## Output-driven actions (implemented)
 
 The SwiftBar/xbar text format lets output lines define actions, such as running a program with parameters or opening a URL when a menu item is clicked. The rules (Phase 7, specified in [output-actions.md](output-actions.md)):

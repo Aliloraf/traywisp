@@ -2,12 +2,14 @@ using System.Collections.Immutable;
 using System.Reflection;
 using TrayWisp.Core.Trust;
 using TrayWisp.Desktop.Management;
+using TrayWisp.Desktop.StatusBar;
 using TrayWisp.Desktop.Tray;
 using TrayWisp.Runtime.Diagnostics;
 using TrayWisp.Runtime.Execution;
 using TrayWisp.Runtime.Plugins;
 using TrayWisp.Runtime.Preferences;
 using TrayWisp.Runtime.Scheduling;
+using TrayWisp.Runtime.StatusBar;
 using TrayWisp.Runtime.Trust;
 
 namespace TrayWisp.Desktop.Hosting;
@@ -17,12 +19,14 @@ namespace TrayWisp.Desktop.Hosting;
 // with the same instance). Built on a thread-pool thread: validation touches the file system.
 internal sealed class HostConfiguration
 {
-    private HostConfiguration(HostState state, PluginScheduler scheduler, HostManagementServices management, PreferenceReadResult preferences, ImmutableArray<string> warnings)
+    private HostConfiguration(HostState state, PluginScheduler scheduler, HostManagementServices management, PreferenceReadResult preferences, IStatusBarStore statusBarStore, StatusBarReadResult statusBar, ImmutableArray<string> warnings)
     {
         State = state;
         Scheduler = scheduler;
         Management = management;
         Preferences = preferences;
+        StatusBarStore = statusBarStore;
+        StatusBar = statusBar;
         Warnings = warnings;
     }
 
@@ -35,6 +39,11 @@ internal sealed class HostConfiguration
 
     // The preferences the scheduler was created with. When they could not be read, every plugin is disabled.
     public PreferenceReadResult Preferences { get; }
+
+    // The status bar settings of the plugin root, and what they were at startup. Unknown settings show no bar.
+    public IStatusBarStore StatusBarStore { get; }
+
+    public StatusBarReadResult StatusBar { get; }
 
     // Conditions that do not prevent startup, such as a missing plugin folder (the scheduler keeps retrying).
     public ImmutableArray<string> Warnings { get; }
@@ -103,6 +112,8 @@ internal sealed class HostConfiguration
         HostManagementServices management;
         PreferenceReadResult preferences;
         var preferenceStore = new PluginPreferenceStore(settings.Value);
+        var statusBarStore = new StatusBarStore(settings.Value);
+        StatusBarReadResult statusBar = statusBarStore.Read(root.Value);
         try
         {
             var trustService = new PluginTrustService(storePath);
@@ -129,8 +140,9 @@ internal sealed class HostConfiguration
         {
             SettingsDirectory = settings.Value,
             PreferencesPath = preferenceStore.FilePath,
+            StatusBarPath = statusBarStore.FilePath,
         };
-        return new HostConfiguration(state, scheduler, management, preferences, warnings.ToImmutable());
+        return new HostConfiguration(state, scheduler, management, preferences, new HostStatusBarStore(statusBarStore, root.Value), statusBar, warnings.ToImmutable());
     }
 
     private static PluginRoot Child(PluginRoot parent, string name) =>

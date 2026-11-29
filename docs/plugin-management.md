@@ -35,6 +35,8 @@ This document specifies the plugin management window of `TrayWisp.Desktop.exe`, 
 - **Manage plugins…** in the menu of the TrayWisp icon.
 - **Manage this plugin…** in a plugin icon's menu (and in the host menu's list of plugins without an icon): opens the same window with that plugin selected.
 
+The header's **Status bar…** opens the status bar settings and shows in its tooltip what the bar does now; a problem with those settings is listed with the window's other conditions ([status-bar.md](status-bar.md)).
+
 There is one management window. Opening it again brings it to the front; closing it does not exit TrayWisp, and reopening it creates no scheduler, watcher or timer. If the plugin is no longer tracked, the window says so for exactly that identity; it never selects another plugin instead.
 
 ## What the window shows
@@ -206,7 +208,7 @@ TrayHost (UI thread) ── SnapshotObserver (one, coalesced) ──► TrayHost
 
 ## Windows and operations
 
-- **Windows: at most six** at the same time: the three information windows and the action confirmation of [desktop-tray.md](desktop-tray.md#host-menu-and-windows), the management window (with the review embedded), and one management confirmation. The two confirmations are separate, so neither can replace or answer the other.
+- **Windows: at most six** at the same time, apart from the status bar's own (its settings window and its bars): the three information windows and the action confirmation of [desktop-tray.md](desktop-tray.md#host-menu-and-windows), the management window (with the review embedded), and one management confirmation. The two confirmations are separate, so neither can replace or answer the other.
 - A window is owned until it has ended. One that cannot be shown is closed; one that cannot be closed stays owned, is reused, and closing it is tried again (`TW990`, `TW991`); no second one is created. A confirmation that failed, was cancelled or withdrawn can confirm nothing later.
 - **Operations:** one that can change something (its confirmation included) and one read-only one at a time. A request while its slot is taken is refused and reported, never queued. Each is bound to the identity (an approval also to the review) that started it, and has its own cancellation source, created before anything is dispatched and released when the work and the delivery of its cancellation have ended.
 - Closing the window cancels reads and withdraws confirmations; a change being saved continues, and its outcome is notified. The latest 16 results are kept in memory.
@@ -279,4 +281,4 @@ Only fixed resources and code-drawn shapes are used. Plugin text is bound to pla
 - Preferences are not watched: a change made by another host is seen at the next start (or a reload while they were unknown).
 - The preference and the approval store are separate files; there is no transaction across them, the scheduler and CLI processes.
 - Files that cannot be shown faithfully must be approved with the CLI.
-- No import, removal, bulk actions, editor, settings dialog or status bar (Phase 9).
+- No import, removal, bulk actions or editor. The status bar's settings are a window of their own, opened with **Status bar…** ([status-bar.md](status-bar.md#settings-window)); selecting, approving or disabling a plugin here does not change its place there.

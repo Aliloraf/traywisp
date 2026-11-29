@@ -197,6 +197,16 @@ An invalid (`TW811`), oversized (`TW813`), over-full (`TW814`) or newer-version 
 | TW837 | PreferencesWriteFailed | the previous preferences are unchanged |
 | TW838 | PreferenceRejected | unsupported identity or root, or a root overlapping the settings folder |
 | TW839 | PreferencesNotFound (Info) | no preferences yet: every plugin is enabled |
+| TW840 | StatusBarUnreadable | status bar settings ([status-bar.md](status-bar.md#settings-file)): `Unavailable` |
+| TW841 | StatusBarCorrupt | `Corrupt`; not a valid version 1 file, never overwritten |
+| TW842 | StatusBarUnsupportedVersion | `UnsupportedVersion`, never overwritten |
+| TW843 | StatusBarTooLarge | larger than 256 KiB, or would become so |
+| TW844 | StatusBarTooManyRoots | more than 16 plugin folders, or would become so |
+| TW845 | StatusBarLockFailed | the lock was not released in time, or could not be opened |
+| TW846 | StatusBarWriteFailed | not written; the previous settings are unchanged |
+| TW847 | StatusBarRejected | the settings or the plugin folder are not acceptable |
+| TW848 | StatusBarConflict | the stored settings were changed since they were read; nothing was written |
+| TW849 | StatusBarNotFound (Info) | no settings for this plugin folder: the status bar is disabled |
 
 Messages are English, never contain plugin output, and quote paths with `PluginDiagnosticText`.
 

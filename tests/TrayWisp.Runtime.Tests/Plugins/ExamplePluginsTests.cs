@@ -15,7 +15,7 @@ public sealed class ExamplePluginsTests
 
         PluginDiscoveryResult result = PluginDiscovery.Discover(examples, cancellationToken: TestContext.Current.CancellationToken);
 
-        string[] expected = ["clock.1m.ps1", "day-progress.10m.py", "hello.js"];
+        string[] expected = ["battery.5m.py", "clock.1m.ps1", "cpu.1m.py", "day-progress.10m.py", "hello.js", "memory.1m.py"];
         Assert.Equal(expected, result.Plugins.Select(plugin => plugin.Id.Value));
         Assert.Empty(result.Diagnostics);
         Assert.All(result.Plugins, plugin =>
@@ -25,7 +25,7 @@ public sealed class ExamplePluginsTests
             Assert.NotNull(plugin.Metadata.Description);
             Assert.Equal(PluginExecutionSupport.Supported, plugin.FileName.ExecutionSupport);
         });
-        string[] titles = ["Clock", "Day progress", "Hello"];
+        string[] titles = ["Battery", "Clock", "Processor", "Day progress", "Hello", "Memory"];
         Assert.Equal(titles, result.Plugins.Select(plugin => plugin.DisplayTitle));
     }
 

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using TrayWisp.Core.Plugins;
 using TrayWisp.Core.Scheduling;
 using TrayWisp.Desktop.Management;
+using TrayWisp.Desktop.StatusBar;
 using TrayWisp.Runtime.Scheduling;
 
 namespace TrayWisp.Desktop.Tray;
@@ -28,6 +29,7 @@ internal sealed class TrayHost : IDisposable
     private readonly HostDiagnostics _diagnostics;
     private readonly SnapshotObserver _observer;
     private readonly ActionCoordinator _actions;
+    private readonly StatusBarController? _statusBar;
     private readonly ManagementController? _management;
     private readonly TimeProvider _time;
     private readonly TimeSpan _actionTimeout;
@@ -57,7 +59,7 @@ internal sealed class TrayHost : IDisposable
     private bool _hostIconFailed;
     private Task<HostShutdownResult>? _shutdown;
 
-    public TrayHost(PluginScheduler scheduler, ITrayShell shell, IUiDispatcher dispatcher, IHostUi ui, IUrlLauncher urls, HostState state, HostDiagnostics diagnostics, TimeProvider? time = null, TimeSpan? actionTimeout = null, TimeSpan? settleTime = null, ManagementSetup? management = null)
+    public TrayHost(PluginScheduler scheduler, ITrayShell shell, IUiDispatcher dispatcher, IHostUi ui, IUrlLauncher urls, HostState state, HostDiagnostics diagnostics, TimeProvider? time = null, TimeSpan? actionTimeout = null, TimeSpan? settleTime = null, ManagementSetup? management = null, StatusBarSetup? statusBar = null)
     {
         _time = time ?? TimeProvider.System;
         _actionTimeout = actionTimeout ?? ActionShutdownTimeout;
@@ -70,7 +72,14 @@ internal sealed class TrayHost : IDisposable
         _snapshot = scheduler.Snapshot;
         _observer = new SnapshotObserver(scheduler, dispatcher, Apply, OnObserverFailed);
         _actions = new ActionCoordinator(scheduler, ui, urls, diagnostics, Notify, () => _state);
-        _management = management is null ? null : new ManagementController(scheduler, management, diagnostics, () => _state, Notify);
+        _statusBar = statusBar is null ? null : new StatusBarController(statusBar, _snapshot, dispatcher, diagnostics, () => _state, Notify, OnCommand, HostMenu, _time);
+        _management = management is null ? null : new ManagementController(scheduler, management, diagnostics, () => _state, Notify) { StatusBar = _statusBar };
+        if (_statusBar is not null)
+        {
+            _statusBar.Changed += OnStatusBarChanged;
+            _state = _state with { StatusBar = _statusBar.State };
+        }
+
         _shell.NotificationAreaRestarted += OnNotificationAreaRestarted;
     }
 
@@ -90,6 +99,8 @@ internal sealed class TrayHost : IDisposable
 
     internal ManagementController? Management => _management;
 
+    internal StatusBarController? StatusBar => _statusBar;
+
     internal SnapshotObserver Observer => _observer;
 
     // Shows the host icon, starts following snapshots and starts the scheduler. Completes when the scheduler's initial
@@ -106,6 +117,7 @@ internal sealed class TrayHost : IDisposable
         _hostIcon = _shell.CreateIcon(HostIconKey, HostMenu, OnCommand);
         ApplyHostView();
         _observer.Start();
+        _statusBar?.Start();
         try
         {
             await _scheduler.StartAsync().ConfigureAwait(true);
@@ -176,6 +188,7 @@ internal sealed class TrayHost : IDisposable
         UpdateHostIcon();
         ReportConditions(snapshot, view);
         _management?.Apply(snapshot);
+        _statusBar?.Apply(snapshot);
     }
 
     public void OnCommand(MenuCommand command)
@@ -206,6 +219,7 @@ internal sealed class TrayHost : IDisposable
         {
             Attempt("a window", _ui.CloseAll, failures: null);
             Attempt("the management window", () => _management?.Dispose(), failures: null);
+            Attempt("the status bar", () => _statusBar?.Dispose(), failures: null);
             DisposeIcons(failures: null);
         }
     }
@@ -239,7 +253,7 @@ internal sealed class TrayHost : IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _diagnostics.Add(DesktopDiagnosticSeverity.Error, DesktopDiagnosticCode.ShutdownFailed, $"Shutdown failed unexpectedly ({exception.GetType().Name}). Processes started by plugins may still be running.");
-            result = new HostShutdownResult(stop: null, actionEnded: _actions.Ended.IsCompleted, _actions.Phase, observerEnded: false, ["shutdown"], managementEnded: _management?.Ended.IsCompleted ?? true);
+            result = new HostShutdownResult(stop: null, actionEnded: _actions.Ended.IsCompleted, _actions.Phase, observerEnded: false, ["shutdown"], managementEnded: _management?.Ended.IsCompleted ?? true, statusBarEnded: _statusBar?.Ended.IsCompleted ?? true);
         }
 
         completion.SetResult(result);
@@ -260,6 +274,7 @@ internal sealed class TrayHost : IDisposable
         // observer (a delivery already queued applies nothing).
         Attempt("the cancellation of the action in progress", _actions.Stop, failures);
         Attempt("the cancellation of management", () => _management?.Stop(), failures);
+        Attempt("the status bar", () => _statusBar?.Stop(), failures);
         Task<SchedulerStopResult> stopping;
         try
         {
@@ -291,6 +306,10 @@ internal sealed class TrayHost : IDisposable
 
         Attempt("a window", _ui.CloseAll, failures);
         Attempt("the management window", () => _management?.CloseWindows(), failures);
+        Attempt("the display notifications", () => _statusBar?.StopNotifications(), failures);
+        Attempt("a status bar window", () => _statusBar?.CloseWindows(), failures);
+        Attempt("a status bar menu", () => _statusBar?.ReleaseMenu(), failures);
+        Attempt("the status bar settings window", () => _statusBar?.CloseSettings(), failures);
 
         // 4. Wait for the scheduler's bounded shutdown: every run and action cancelled and awaited.
         SchedulerStopResult? stop = null;
@@ -305,13 +324,14 @@ internal sealed class TrayHost : IDisposable
         }
 
         // 5. Wait, within the host's own deadline, for what the scheduler does not own: a URL's authorization or handoff, a
-        // confirmation, the reporting of an outcome, the delivery of the cancellation, the observer, and management work (a
-        // review, an approval or a preference being saved). A handoff that has
+        // confirmation, the reporting of an outcome, the delivery of the cancellation, the observer, management work (a
+        // review, an approval or a preference being saved), and status bar settings being saved. A handoff that has
         // begun cannot be cancelled and may never return.
         TimeSpan remaining = _actionTimeout - _time.GetElapsedTime(started);
         Task ended = _actions.Ended;
         Task management = _management?.Ended ?? Task.CompletedTask;
-        await EndsWithinAsync(Task.WhenAll(ended, observer, management), remaining > _settleTime ? remaining : _settleTime).ConfigureAwait(true);
+        Task statusBar = _statusBar?.Ended ?? Task.CompletedTask;
+        await EndsWithinAsync(Task.WhenAll(ended, observer, management, statusBar), remaining > _settleTime ? remaining : _settleTime).ConfigureAwait(true);
         bool actionEnded = ended.IsCompleted;
         HostActionPhase phase = actionEnded ? HostActionPhase.None : _actions.Phase;
         if (actionEnded)
@@ -335,10 +355,15 @@ internal sealed class TrayHost : IDisposable
         }
 
         // 6. Nothing can publish any more: release every icon and menu. What fails stays owned, for Dispose and the shell.
+        if (_statusBar is not null)
+        {
+            _statusBar.Changed -= OnStatusBarChanged;
+        }
+
         DisposeIcons(failures);
         Attempt("the notification area", () => _shell.NotificationAreaRestarted -= OnNotificationAreaRestarted, failures);
 
-        var result = new HostShutdownResult(stop, actionEnded, phase, observer.IsCompleted, [.. failures], management.IsCompleted, management.IsCompleted ? null : _management?.Outstanding?.Kind);
+        var result = new HostShutdownResult(stop, actionEnded, phase, observer.IsCompleted, [.. failures], management.IsCompleted, management.IsCompleted ? null : _management?.Outstanding?.Kind, statusBar.IsCompleted);
         Report(result);
         return result;
     }
@@ -370,13 +395,21 @@ internal sealed class TrayHost : IDisposable
                 $"A management operation ({result.OutstandingManagement?.ToString() ?? "unknown"}) had not ended when the shutdown deadline elapsed. Whether its change was saved is not known.");
         }
 
+        if (!result.StatusBarEnded)
+        {
+            _diagnostics.Add(
+                DesktopDiagnosticSeverity.Error,
+                DesktopDiagnosticCode.StatusBarOutstanding,
+                "Saving or reading the status bar settings had not ended when the shutdown deadline elapsed. Whether a change was saved is not known.");
+        }
+
         if (!result.IsComplete)
         {
             _diagnostics.Add(
                 DesktopDiagnosticSeverity.Error,
                 DesktopDiagnosticCode.ShutdownIncomplete,
                 $"Shutdown did not finish cleanly: {result.Stop?.OutstandingRuns.Length ?? 0} run(s) or action(s) still outstanding, {result.Stop?.UnresolvedCleanupIncidents ?? 0} unconfirmed cleanup(s), "
-                + $"host action: {(result.ActionEnded ? "none" : result.OutstandingAction)}, snapshot observer: {(result.ObserverEnded ? "ended" : "outstanding")}, management: {(result.ManagementEnded ? "ended" : "outstanding")}."
+                + $"host action: {(result.ActionEnded ? "none" : result.OutstandingAction)}, snapshot observer: {(result.ObserverEnded ? "ended" : "outstanding")}, management: {(result.ManagementEnded ? "ended" : "outstanding")}, status bar: {(result.StatusBarEnded ? "ended" : "outstanding")}."
                 + (result.MayLeaveProcesses ? " Processes started by plugins may still be running." : string.Empty));
         }
     }
@@ -480,6 +513,12 @@ internal sealed class TrayHost : IDisposable
             case HostCommandKind.ShowManagement:
                 _management?.Open(command.Plugin);
                 break;
+            case HostCommandKind.ShowStatusBarSettings:
+                _statusBar?.OpenSettings();
+                break;
+            case HostCommandKind.ToggleStatusBar:
+                _statusBar?.Toggle();
+                break;
             case HostCommandKind.ShowApprovalHelp:
                 _ui.ShowInformation(InformationKind.ApprovalHelp, TrayPresenter.ApprovalHelp(command.Plugin, _state));
                 break;
@@ -490,6 +529,16 @@ internal sealed class TrayHost : IDisposable
     }
 
     private MenuModel HostMenu() => TrayPresenter.HostMenu(_snapshot, _state, _view ?? TrayPresenter.Present(_snapshot, _state));
+
+    // Presentation only: what the menus and windows say about the status bar.
+    private void OnStatusBarChanged()
+    {
+        if (!_stopping)
+        {
+            _state = _state with { StatusBar = _statusBar!.State };
+            _management?.StatusBarChanged();
+        }
+    }
 
     private ITrayIcon? Create(PluginIconView plugin)
     {
@@ -650,6 +699,7 @@ internal sealed class TrayHost : IDisposable
         // The framework re-adds every live icon itself; nothing is run, refreshed or recreated here. Whether it succeeded
         // cannot be observed: NotifyIcon does not report it.
         _diagnostics.Add(DesktopDiagnosticSeverity.Info, DesktopDiagnosticCode.NotificationAreaRestarted, "Windows announced a new notification area (for example after Explorer restarted). Windows Forms re-adds the icons itself; TrayWisp cannot confirm that it succeeded.");
+        _statusBar?.OnShellRestarted();
     }
 
     // On a background thread.
@@ -681,7 +731,7 @@ internal sealed class TrayHost : IDisposable
 }
 
 // The outcome of TrayHost.ShutdownAsync.
-internal sealed class HostShutdownResult(SchedulerStopResult? stop, bool actionEnded, HostActionPhase outstandingAction, bool observerEnded, ImmutableArray<string> failures, bool managementEnded = true, ManagementOperationKind? outstandingManagement = null)
+internal sealed class HostShutdownResult(SchedulerStopResult? stop, bool actionEnded, HostActionPhase outstandingAction, bool observerEnded, ImmutableArray<string> failures, bool managementEnded = true, ManagementOperationKind? outstandingManagement = null, bool statusBarEnded = true)
 {
     // The scheduler's own result; null when stopping it failed.
     public SchedulerStopResult? Stop { get; } = stop;
@@ -700,6 +750,9 @@ internal sealed class HostShutdownResult(SchedulerStopResult? stop, bool actionE
     // The management operation in progress when the deadline elapsed, if any.
     public ManagementOperationKind? OutstandingManagement { get; } = outstandingManagement;
 
+    // Every status bar settings operation had ended when the host's deadline elapsed.
+    public bool StatusBarEnded { get; } = statusBarEnded;
+
     // Shutdown steps that failed (fixed names); every other step was still carried out.
     public ImmutableArray<string> Failures { get; } = failures;
 
@@ -708,7 +761,7 @@ internal sealed class HostShutdownResult(SchedulerStopResult? stop, bool actionE
     public bool MayLeaveProcesses => Stop is not { IsComplete: true, UnresolvedCleanupIncidents: 0 };
 
     // Everything ended and every step succeeded.
-    public bool IsComplete => !MayLeaveProcesses && ActionEnded && ObserverEnded && ManagementEnded && Failures.IsEmpty;
+    public bool IsComplete => !MayLeaveProcesses && ActionEnded && ObserverEnded && ManagementEnded && StatusBarEnded && Failures.IsEmpty;
 
     public ImmutableArray<PluginId> OutstandingRuns => Stop?.OutstandingRuns ?? [];
 }
