@@ -103,7 +103,7 @@ internal static class TrayPresenter
             string title = DisplayText.Label(titles[0].Item.ToDisplayText()).Trim();
             if (title.Length > 0)
             {
-                return (title, false);
+                return (title + VisualSuffix(title, titles[0].Visual), false);
             }
         }
 
@@ -114,6 +114,30 @@ internal static class TrayPresenter
         }
 
         return (DisplayText.Identity(plugin.Id.Value), true);
+    }
+
+    // A title's visual in words, as display text, where nothing can be drawn. Bounded by the visual's own limits.
+    public static string VisualText(OutputVisual? visual, bool includeIcon = true) => visual is null ? string.Empty : DisplayText.Label(visual.ToDescription(includeIcon));
+
+    // The value of a title's visual, unless the title says it already ("CPU 24%" with a progress of 24).
+    private static string VisualSuffix(string title, OutputVisual? visual)
+    {
+        string value = visual is null ? string.Empty : DisplayText.Label(visual.ToShortText()).Trim();
+        return value.Length == 0 || ContainsWord(title, value) ? string.Empty : $" ({value})";
+    }
+
+    private static bool ContainsWord(string text, string word)
+    {
+        bool IsPart(int index) => index >= 0 && index < text.Length && char.IsLetterOrDigit(text[index]);
+        for (int index = text.IndexOf(word, StringComparison.Ordinal); index >= 0; index = text.IndexOf(word, index + 1, StringComparison.Ordinal))
+        {
+            if (!IsPart(index - 1) && !IsPart(index + word.Length))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Plugin menus -----------------------------------------------------------------------------------------------------
@@ -172,19 +196,20 @@ internal static class TrayPresenter
     public static ImmutableArray<MenuEntry> OutputEntries(ScheduledPlugin plugin, PluginOutput output)
     {
         int budget = MaxMenuEntries;
-        var nodes = new List<MenuNode>();
-        nodes.AddRange(output.Titles.Where(title => title.ShowInDropdown).Select(title => (MenuNode)title.Item));
-        bool hasTitles = nodes.Count > 0;
-        if (hasTitles && !output.Items.IsEmpty)
+        var nodes = new List<MenuNode?>();
+        ImmutableArray<OutputTitle> titles = [.. output.Titles.Where(title => title.ShowInDropdown)];
+        nodes.AddRange(titles.Select(title => title.Item));
+        if (!titles.IsEmpty && !output.Items.IsEmpty)
         {
-            nodes.Add(null!);
+            nodes.Add(null);
         }
 
         nodes.AddRange(output.Items);
-        return Level(plugin, nodes, ref budget);
+        return Level(plugin, nodes, titles, ref budget);
     }
 
-    private static ImmutableArray<MenuEntry> Level(ScheduledPlugin plugin, IReadOnlyList<MenuNode?> nodes, ref int budget)
+    // The first nodes are those of the titles, in order.
+    private static ImmutableArray<MenuEntry> Level(ScheduledPlugin plugin, IReadOnlyList<MenuNode?> nodes, ImmutableArray<OutputTitle> titles, ref int budget)
     {
         var entries = ImmutableArray.CreateBuilder<MenuEntry>();
         int shown = 0;
@@ -206,7 +231,7 @@ internal static class TrayPresenter
                 continue;
             }
 
-            entries.Add(Entry(plugin, item, ref budget));
+            entries.Add(Entry(plugin, item, index < titles.Length ? titles[index].Visual : null, ref budget));
         }
 
         int omitted = nodes.Count - index;
@@ -218,7 +243,7 @@ internal static class TrayPresenter
         return entries.ToImmutable();
     }
 
-    private static MenuEntry Entry(ScheduledPlugin plugin, MenuItem item, ref int budget)
+    private static MenuEntry Entry(ScheduledPlugin plugin, MenuItem item, OutputVisual? visual, ref int budget)
     {
         string text = DisplayText.Truncate(DisplayText.Label(item.ToDisplayText()), MaxLabelLength);
         if (text.Trim().Length == 0)
@@ -226,10 +251,13 @@ internal static class TrayPresenter
             text = "(blank)";
         }
 
-        string? toolTip = item.Format.Tooltip is { } tip ? DisplayText.Truncate(DisplayText.Label(tip), MaxEntryToolTipLength) : null;
+        // Menus draw no visuals: a title's value is in its tooltip instead.
+        string visualText = VisualText(visual, includeIcon: false);
+        string? toolTip = item.Format.Tooltip is { } tip ? DisplayText.Truncate(visualText.Length == 0 ? DisplayText.Label(tip) : visualText + "\n" + DisplayText.Label(tip), MaxEntryToolTipLength)
+            : visualText.Length == 0 ? null : DisplayText.Truncate(visualText, MaxEntryToolTipLength);
         if (!item.Children.IsEmpty)
         {
-            ImmutableArray<MenuEntry> children = Level(plugin, item.Children, ref budget);
+            ImmutableArray<MenuEntry> children = Level(plugin, item.Children, [], ref budget);
             return MenuEntry.Item(text, MenuOrigin.Plugin, enabled: !item.IsDisabled, isChecked: item.IsChecked, toolTip: toolTip, children: children);
         }
 

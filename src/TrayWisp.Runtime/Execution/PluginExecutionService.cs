@@ -20,7 +20,7 @@ namespace TrayWisp.Runtime.Execution;
 /// <para>A run launches the interpreter directly (no shell) with fixed arguments, closes its standard input, captures
 /// standard output and standard error with byte limits, enforces a timeout, terminates the process tree on timeout,
 /// cancellation or overflow, terminates tracked processes the plugin leaves running after it exits, and parses
-/// complete standard output with <see cref="PluginOutputParser"/>. Parsed actions are never executed.</para>
+/// complete standard output with <see cref="PluginOutputProtocol"/>, which selects the text format or the JSON protocol. Parsed actions are never executed.</para>
 /// <para>Approval is consent, not sandboxing: a plugin runs with the full rights of the user's account.</para>
 /// <para>Instances are thread-safe; concurrent runs are independent. Global concurrency limits and the prevention of
 /// overlapping runs of one plugin are the scheduler's responsibility.</para>
@@ -299,7 +299,7 @@ public sealed partial class PluginExecutionService
             if (!outcome.StandardOutputComplete)
             {
                 // Incomplete capture is never parsed as complete input, however complete the text looks.
-                details.OutputDiagnostics = PluginOutputParser.Parse([], isTruncated: true).Diagnostics;
+                details.OutputDiagnostics = PluginOutputProtocol.Parse([], isTruncated: true).Diagnostics;
                 return Final(status);
             }
 
@@ -324,7 +324,8 @@ public sealed partial class PluginExecutionService
             }
 
             details.StandardOutputEncoding = encoding;
-            PluginOutputParseResult parsed = PluginOutputParser.Parse(text, isTruncated: false);
+            PluginOutputParseResult parsed = PluginOutputProtocol.Parse(text, isTruncated: false);
+            details.OutputProtocol = parsed.Protocol;
             details.OutputDiagnostics = parsed.Diagnostics;
             if (status == PluginExecutionStatus.Succeeded)
             {

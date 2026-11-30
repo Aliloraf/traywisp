@@ -1,12 +1,12 @@
 # Architecture
 
-This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 9, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text output parser, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host, output-driven actions, the plugin management window and the status bar are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area and, if enabled, as persistent text in a floating status bar.
+This document covers how TrayWisp is structured and the rules that hold it together. Each section says whether it describes something **implemented** or **planned**. As of Phase 10, the project structure, build configuration, dependency enforcement, plugin models, metadata parsing, discovery, the text and JSON output parsers, plugin trust and approval, the script execution engine, scheduling with hot reload, the command-line interface, the bounded run history, the desktop tray host, output-driven actions, the plugin management window and the status bar are implemented. The CLI runs one plugin per invocation through the engine; the tray host runs one long-lived scheduler and shows plugin output in the notification area and, if enabled, as persistent text in a floating status bar.
 
 ## Projects
 
 | Project | Target | Output | Purpose |
 | --- | --- | --- | --- |
-| `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text output parsing, trust models and policy, execution statuses, diagnostics and output decoding, and the status bar's settings model and pure policies (implemented). No file system, process, network, clock or environment access. |
+| `TrayWisp.Core` | `net10.0` | Class library | Plugin models, file-name and metadata parsing, text and JSON output parsing, trust models and policy, execution statuses, diagnostics and output decoding, and the status bar's settings model and pure policies (implemented). No file system, process, network, clock or environment access. |
 | `TrayWisp.Runtime` | `net10.0` | Class library | Plugin discovery, plugin trust and the approval store, the execution engine, scheduling and hot reload, the run history, read-only host checks, and the preference and status bar stores (implemented). |
 | `TrayWisp.Cli` | `net10.0` | `traywisp.exe` | Command-line interface (implemented): `list`, `inspect`, `approve`, `revoke`, `status`, `run`, `validate-output`, `doctor`, `logs`, help and version. See [cli.md](cli.md). |
 | `TrayWisp.Desktop` | `net10.0-windows` (WPF, with Windows Forms for the notification area only) | `TrayWisp.Desktop.exe` | Desktop tray host (implemented, see [desktop-tray.md](desktop-tray.md)) with the plugin management window (implemented, see [plugin-management.md](plugin-management.md)) and the status bar (implemented, see [status-bar.md](status-bar.md)). |
@@ -103,7 +103,19 @@ Design choices:
 
 ## Output parsing (implemented)
 
-The text format, limits and recovery rules are specified in [output-protocol.md](output-protocol.md). In short:
+`PluginOutputProtocol.Parse` is the one entry point: it selects the protocol by the first line and applies exactly one parser. Both parsers produce the same model, so nothing after them depends on the protocol.
+
+```text
+Core: PluginOutputProtocol.Parse(decoded stdout, isTruncated)
+  ├─ unmarked ──────────────► PluginOutputParser (text, Phase 2, unchanged; below)
+  ├─ TRAYWISP-JSON/1 ───────► JsonOutputParser (Phase 10): strict, whole or not at all
+  │    ├─ pass 1 (Utf8JsonReader): syntax, depth, escapes
+  │    └─ pass 2 (Utf8JsonReader): exactly the documented shape, the text parser's value rules, every limit
+  └─ TRAYWISP-JSON/<other> ─► rejected
+→ PluginOutputParseResult(Status, PluginOutput(Titles + Visual?, Items), Diagnostics TW400–TW499, Protocol)
+```
+
+The JSON protocol is specified in [json-output-protocol.md](json-output-protocol.md), the text format, its limits and recovery rules in [output-protocol.md](output-protocol.md). The text parser in short:
 
 ```text
 Core: PluginOutputParser.Parse(decoded stdout, isTruncated)
@@ -122,7 +134,10 @@ Types live in `TrayWisp.Core.Output`:
 
 | Type | Role |
 | --- | --- |
-| `PluginOutputParser` | The parser and its limits. Never throws for any input. |
+| `PluginOutputProtocol`, `OutputProtocol` | The dispatcher, the marker and the JSON limits. Never throws for any input. |
+| `JsonOutputParser` (internal) | The strict parser of version 1 documents. |
+| `OutputVisual`, `OutputIcon`, `OutputIcons` | A title's inert decoration: a built-in icon, and at most one of progress, badge and sparkline. Created by the JSON parser only. |
+| `PluginOutputParser` | The text parser and its limits. Never throws for any input. |
 | `PluginOutputParseResult`, `OutputParseStatus` | Complete, or Failed with `PluginOutput.Empty` when a global limit is exceeded (including the line-length limit), the caller reports truncated input, or the output uses unsupported streaming. Diagnostics are in detection order, which is not strictly line order. |
 | `PluginOutput`, `OutputTitle`, `MenuNode`, `MenuItem`, `MenuSeparator` | Immutable title list and menu tree. A title wraps a `MenuItem` without children, plus its `dropdown` preference. |
 | `TextFormat`, `TextColor`, `OutputColor` | Formatting preferences with platform-independent RGB colours. |
@@ -320,6 +335,7 @@ TrayHost
 
 - **Another surface, not another engine.** The bar receives the snapshots the host already delivers and returns the host's own commands. It has no scheduler, observer, trust service, output cache or coordinator.
 - **One view for all windows.** What is shown does not depend on a monitor; a window only measures and arranges it.
+- **Decorations from what labels leave.** A title's visual (Phase 10) is one drawing beside its label in the segment's one content element; `StatusBarDecorationPolicy` (pure) gives decorations only the width that labels do not need, before `StatusBarLayoutPolicy` lays out the result. Which segment, binding and publication a title belongs to never depends on how it looks.
 - **Pixels outside, units inside.** Frames are physical pixels computed in one pure function; WPF content is device-independent. The process is per-monitor DPI aware (`app.manifest`).
 - **Nothing reserved, nothing to restore.** Without an app bar, no state remains outside the process.
 - **Stored before applied, and reported separately.** Settings take effect after they were saved; what is actually shown is said as it is.
@@ -331,7 +347,6 @@ TrayHost
 Nothing in this section is implemented. It records the intended direction so that early decisions stay consistent with it. Phase numbers refer to [roadmap.md](roadmap.md).
 
 **Core**
-- A versioned JSON output schema and parser (Phase 10).
 - Pure functions only. No file system, process or clock access, so behaviour is fully unit-testable.
 
 **Runtime**

@@ -155,6 +155,8 @@ internal static class CommandLineParser
             "traywisp validate-output [--truncated] [--json] < FILE",
             "Parse plugin output read from redirected standard input, without running anything.",
             ["Input must be UTF-8, or UTF-16 with a byte order mark, and at most 1,048,576 bytes.",
+             "Input whose first line is exactly TRAYWISP-JSON/1 is parsed as JSON protocol output, and all other input as text,",
+             "as when a plugin runs. --json selects the format of this report, not of the input.",
              "A valid result proves neither that a script is safe nor that it is authorized."]),
         new(CommandKind.Doctor, "doctor", OperandRule.None, [CliOption.Root, CliOption.DataDir, CliOption.Json, .. Interpreters],
             "traywisp doctor [--powershell PATH] [--python PATH] [--node PATH] [--root PATH] [--data-dir PATH] [--json]",

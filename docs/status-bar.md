@@ -2,7 +2,7 @@
 
 This document specifies TrayWisp's optional status bar, introduced in Phase 9: a floating desktop bar that shows the titles of your plugins as persistent text, its settings, windows, layout, interactions, storage, shutdown and limitations.
 
-**Status (Phase 9).** Implemented in `src/TrayWisp.Core/StatusBar` (models and pure policies), `src/TrayWisp.Runtime/StatusBar` (the settings store) and `src/TrayWisp.Desktop` (`StatusBar`, `Native`, `Ui`), awaiting review. Everything that depends on a real desktop (several monitors, mixed scaling, fullscreen applications, Explorer restarts, activation, the look of the bar) has **not** been verified manually; see [Verification status](#verification-status).
+**Status (Phase 9; [visuals](#visuals) in Phase 10).** Implemented in `src/TrayWisp.Core/StatusBar` (models and pure policies), `src/TrayWisp.Runtime/StatusBar` (the settings store) and `src/TrayWisp.Desktop` (`StatusBar`, `Native`, `Ui`). Phase 10's part is awaiting review. Everything that depends on a real desktop (several monitors, mixed scaling, fullscreen applications, Explorer restarts, activation, the look of the bar) has **not** been verified manually; see [Verification status](#verification-status).
 
 **The bar is a presentation, not a permission.** It shows what the tray's one scheduler publishes and passes clicks to the tray's one action coordinator. It runs, approves, enables and refreshes nothing, and nothing in its settings is an authorization. Approval remains consent, not sandboxing ([security.md](security.md#trust-model)).
 
@@ -18,6 +18,7 @@ This document specifies TrayWisp's optional status bar, introduced in Phase 9: a
 - [Layout and overflow](#layout-and-overflow)
 - [Appearance](#appearance)
 - [Plugin formatting](#plugin-formatting)
+- [Visuals](#visuals)
 - [Clicks and menus](#clicks-and-menus)
 - [Trust and authorization](#trust-and-authorization)
 - [Settings window](#settings-window)
@@ -150,6 +151,26 @@ Whole numbers in device-independent units (1/96 inch), validated exactly:
 | `href`, `shell`, `refresh` | The title's action, see below. |
 
 Ignored hints are reported once (`TW1031`). Text goes through the tray's display policy ([desktop-tray.md](desktop-tray.md#untrusted-text)): control, reordering and invisible characters are shown as escapes, and everything is plain text. A hint never becomes an instruction to run anything. This is not complete SwiftBar or xbar compatibility: there is no rotation, no images, no ANSI and no Markdown.
+
+## Visuals
+
+A title of the JSON protocol can have a visual ([json-output-protocol.md](json-output-protocol.md#visuals)): a built-in icon before its label, and after it a progress indicator, a badge or a sparkline.
+
+| Decoration | Drawing |
+| --- | --- |
+| Icon | 14 x 14 units, from one of 14 fixed shapes |
+| Progress | an outline of 40 x 6 units with the filled part; 0 and 100 % differ in every theme |
+| Badge | filled, 14 units high, at most 72 wide, the text trimmed with an ellipsis |
+| Sparkline | one line in 48 x 14 units, on a scale from 0 to 100 whatever the samples are; equal samples are a level line |
+
+- **Colour.** Everything is drawn in the label's own colour (plain, hinted or muted), which has a nominal contrast of at least 4.5:1 with the bar; a badge's text has the bar's background colour. High contrast uses the system's colours and no hints. TrayWisp's accent colour, glyph and outlined shape are never used.
+- **Labels come first.** Decorations get only the width that no label needs. In order: everything, if it fits; otherwise every label's natural width, then as many icons as fit, then as many of the other decorations as fit, each from the first widget (or title) on; otherwise no decoration at all, and the labels are trimmed, hidden and collapsed exactly as if nobody had a visual ([Layout and overflow](#layout-and-overflow)). Where the bar is lower than 14 units inside, there are none.
+- **What that guarantees.** Compared with the same titles without visuals, in the same bar: no label gets less width, no label is trimmed that would be whole, and no title or widget is hidden or collapsed that would be shown. A label that is itself trimmed has no decoration. It does **not** mean that nothing is trimmed wherever something is decorated: a widget never gets more than 360 units, with or without visuals, so a title (or the titles of one widget together) that needs more is trimmed even in a bar with room to spare, and other widgets are decorated beside it. A visual does not change that limit: decorations that would take a widget beyond it are left out.
+- **Rounding.** Widths are rounded to device pixels, and a decoration is kept when that leaves it up to half a unit short. The half unit is that widget's (or title's) own spare room, never a neighbour's, and the widths never add up to more than there is.
+- **One target.** A title with a visual is one segment with one action, as before. Its decorations are one drawing without elements, they take no input of their own, and they stay inside the segment's place. A segment has one element more than without Phase 10, whatever it shows; 64 samples are one line.
+- **Updates.** Elements are kept. A new value redraws the segment's drawing without a layout as long as the icon and the value each take the same width as before. When either is added, removed or takes another width (another kind of value, another badge, font or scaling), the whole bar is laid out again, also when both together are as wide as before; until then the segment draws no decoration, so that nothing is seen in an old place or over a label. **The binding is replaced with every publication**, whether or not anything looks different. Withdrawn output takes its drawing away at once, before any layout. There is no animation and no history.
+- **In words.** The tooltip (below the identity) has the value, and the accessible name has the whole visual: `CPU 24% (icon cpu, progress 24%). Widget of plugin cpu.1m.py: Up to date`.
+- **Nothing is loaded.** Icons are geometry in the program. No image, font file, address, SVG or markup of a plugin is ever used.
 
 ## Clicks and menus
 
@@ -342,6 +363,7 @@ The store's own codes are `TW840`–`TW849` ([diagnostics.md](diagnostics.md#dia
 | Widgets | 64 over all groups, each identity once |
 | Titles | 16 per widget, 128 per bar |
 | Label / tooltip | 200 / 256 UTF-16 units |
+| Visual of a title | 1 icon, and 1 progress, badge (24 UTF-16 units, 72 units wide) or sparkline (64 samples) |
 | Open bar menus | 1 over all monitors (512 entries, 100 per level) |
 | Settings windows, settings operations | 1 each |
 | Settings file | 256 KiB, 16 plugin folders |
@@ -362,14 +384,15 @@ The store's own codes are `TW840`–`TW849` ([diagnostics.md](diagnostics.md#dia
 | Publication, withdrawal, provenance, same text with other actions, limits, formatting | Automated, with the scheduler's deterministic fakes. |
 | Windows, monitors, hot-plugging, DPI changes, frames that are not kept, fullscreen, failures at every step, ownership of windows and menus, shutdown, late callbacks | Automated, **simulated**: fake windows, menus, monitors, foreground and clock. |
 | Actions, menus, stale clicks, one action over tray and bars, conflicts, settings window logic | Automated, with fakes. |
-| WPF elements, natural widths, trimming, places and hit regions from 1 to 1920 units wide and 1 to 80 high, the order of menu events, the settings window, the bar window's styles, frame and messages | Automated on STA threads, **offscreen**: laid out or created hidden, never shown; menus without a popup. |
+| WPF elements, natural widths, trimming, places and hit regions from 1 to 1920 units wide and 1 to 80 high, with and without visuals, what is drawn for each visual and in which colours, the order of menu events, the settings window, the bar window's styles, frame and messages | Automated on STA threads, **offscreen**: laid out or created hidden, never shown; menus without a popup. |
 | Reading the machine's monitors and foreground window | Automated, read-only. |
-| The look on a desktop, real monitors and scaling, hot-plugging, fullscreen applications, z-order, activation and focus, real menus, Explorer restarts, high contrast, screen readers, Windows versions | **Not verified** (requires manual testing). |
+| The look on a desktop (also of icons and other visuals), real monitors and scaling, hot-plugging, fullscreen applications, z-order, activation and focus, real menus, Explorer restarts, high contrast, screen readers, Windows versions | **Not verified** (requires manual testing). |
 
 ## Limitations
 
 - No reserved screen space; a bar on top of other windows covers their edge.
-- One layout for all monitors; no drag and drop; no title rotation; no images or icons; no per-widget appearance.
+- One layout for all monitors; no drag and drop; no title rotation; no images; icons from a fixed set only; no per-widget appearance.
+- Visuals are for titles only, have no colours of their own, and do not adapt their size to the font.
 - Fullscreen detection is a heuristic ([Fullscreen and z-order](#fullscreen-and-z-order)).
 - Monitor identities may change with ports, adapters, drivers and docks.
 - Text is not smoothed with ClearType.

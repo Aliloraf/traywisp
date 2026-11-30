@@ -27,18 +27,18 @@ public sealed class StatusBarWindowTests
     private static readonly OutputColor Black = new(0, 0, 0);
     private static readonly OutputColor White = new(255, 255, 255);
 
-    private static PluginId Id(string value) => PluginId.Create(value);
+    internal static PluginId Id(string value) => PluginId.Create(value);
 
-    private static BarStyle Style(StatusBarConfiguration? configuration = null, ThemeKind kind = ThemeKind.Dark) =>
+    internal static BarStyle Style(StatusBarConfiguration? configuration = null, ThemeKind kind = ThemeKind.Dark) =>
         BarStyle.Resolve(configuration ?? BarConfig.With(string.Empty), new BarTheme(kind, Black, White, new OutputColor(0, 120, 215)), _ => false);
 
-    private static BarSegment Segment(string text, bool enabled = true, OutputColor? color = null, double? size = null, string? font = null, OutputActionBinding? binding = null) =>
-        new(text, "tip " + text, enabled, color, size, font, binding);
+    internal static BarSegment Segment(string text, bool enabled = true, OutputColor? color = null, double? size = null, string? font = null, OutputActionBinding? binding = null, OutputVisual? visual = null) =>
+        new(text, "tip " + text, enabled, color, size, font, binding, visual, TrayPresenter.VisualText(visual));
 
-    private static BarWidgetView Widget(string id, params BarSegment[] segments) =>
+    internal static BarWidgetView Widget(string id, params BarSegment[] segments) =>
         new(Id(id), segments.Length > 0 ? BarWidgetState.Output : BarWidgetState.Missing, [.. segments], segments.Length > 0 ? string.Empty : id + ": not found", id + " tip", "Widget of plugin " + id);
 
-    private static BarView View(BarWidgetView[]? left = null, BarWidgetView[]? center = null, BarWidgetView[]? right = null) => new([.. left ?? []], [.. center ?? []], [.. right ?? []], 0, 0, "TrayWisp");
+    internal static BarView View(BarWidgetView[]? left = null, BarWidgetView[]? center = null, BarWidgetView[]? right = null) => new([.. left ?? []], [.. center ?? []], [.. right ?? []], 0, 0, "TrayWisp");
 
     private static BarContent Content(BarView view, BarStyle? style = null, double width = 1000)
     {
@@ -48,7 +48,7 @@ public sealed class StatusBarWindowTests
         return content;
     }
 
-    private static void Layout(BarContent content, double width, double height = 36)
+    internal static void Layout(BarContent content, double width, double height = 36)
     {
         content.Width = width;
         content.Measure(new Size(width, height));
@@ -56,10 +56,10 @@ public sealed class StatusBarWindowTests
         content.UpdateLayout();
     }
 
-    private static Rect Frame(FrameworkElement element, BarContent content) =>
+    internal static Rect Frame(FrameworkElement element, BarContent content) =>
         new(element.TranslatePoint(new Point(0, 0), content), element.RenderSize);
 
-    private static void AssertNoOverlap(BarContent content)
+    internal static void AssertNoOverlap(BarContent content)
     {
         BarPanel panel = content.Panel;
         List<FrameworkElement> shown = [.. new FrameworkElement[] { panel.Host }.Concat(panel.Widgets.Where(widget => !panel.Collapsed.Contains(widget.Id)))];
@@ -156,8 +156,13 @@ public sealed class StatusBarWindowTests
     // own, inside the bar.
     [Theory]
     [MemberData(nameof(Narrow))]
-    public void NothingLeavesItsPlaceAtAnyWidthAndHeight(double width, int padding, bool highContrast) => ManagementWindowTests.OnSta(() =>
+    public void NothingLeavesItsPlaceAtAnyWidthAndHeight(double width, int padding, bool highContrast) =>
+        ManagementWindowTests.OnSta(() => AssertEverythingInItsPlace(width, padding, highContrast, decorate: static (segment, _) => segment));
+
+    internal static void AssertEverythingInItsPlace(double width, int padding, bool highContrast, Func<BarSegment, int, BarSegment> decorate)
     {
+        int decorated = 0;
+        BarSegment Segment(string text, double? size = null) => decorate(StatusBarWindowTests.Segment(text, size: size), decorated++);
         StatusBarConfiguration configuration = BarConfig.With(string.Empty) with { Appearance = new StatusBarAppearance { HorizontalPadding = padding, WidgetSpacing = 4 } };
         BarStyle style = Style(configuration, highContrast ? ThemeKind.HighContrast : ThemeKind.Dark);
         string longest = new('W', BarPresenter.MaxLabelLength);
@@ -267,9 +272,9 @@ public sealed class StatusBarWindowTests
 
         // Titles without a place in a widget that has one occurred.
         Assert.True(width != 800 || hiddenTitles > 0);
-    });
+    }
 
-    private static void AssertInert(BarContent content, Action action)
+    internal static void AssertInert(BarContent content, Action action)
     {
         int inputs = 0;
         void Count(BarInput input) => inputs++;
@@ -1086,7 +1091,7 @@ public sealed class StatusBarWindowTests
     private static void Click(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
 
     // Runs what is queued on this thread's dispatcher.
-    private static void Pump()
+    internal static void Pump()
     {
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => frame.Continue = false);

@@ -190,10 +190,12 @@ PowerShell plugins run under your effective execution policy, which TrayWisp nei
 traywisp validate-output [--truncated] [--json] < FILE
 ```
 
-Reads plugin output from **redirected standard input** and decodes and parses it exactly like the engine: `PluginOutputDecoder` (UTF-8, UTF-8 with a byte order mark, UTF-16 LE or BE with a byte order mark; invalid sequences and UTF-32 rejected) and `PluginOutputParser.Parse(text, isTruncated)`.
+Reads plugin output from **redirected standard input** and decodes and parses it exactly like the engine: `PluginOutputDecoder` (UTF-8, UTF-8 with a byte order mark, UTF-16 LE or BE with a byte order mark; invalid sequences and UTF-32 rejected) and `PluginOutputProtocol.Parse(text, isTruncated)`.
+
+- **Protocol.** The input's first line selects it, as when a plugin runs: `TRAYWISP-JSON/1` the JSON protocol ([json-output-protocol.md](json-output-protocol.md)), everything else the text format ([output-protocol.md](output-protocol.md)). The report names it. **`--json` is the format of the report, not of the input**: it neither selects nor changes the protocol. The protocol's version (in the marker) and the report's `schemaVersion` are unrelated.
 
 - **Bounded.** At most 1,048,576 bytes (the engine's standard output limit) are accepted. The command reads at most one byte more, never further: exactly 1,048,576 bytes are accepted, 1,048,577 are rejected without parsing (`TW860`, exit code 8). Bytes are read into a fixed buffer; no string is created before the size is known. Short reads are assembled.
-- **Results.** A complete parse succeeds (exit code 0), also with recoverable diagnostics, which are shown; empty input is valid, empty output. Undecodable input (`TW862`), a fatal parser failure (over-long line, too many lines, a streaming delimiter, …) and input marked `--truncated` (`TW405`) reject the whole output (exit code 8).
+- **Results.** A complete parse succeeds (exit code 0), also with recoverable diagnostics, which are shown; empty input is valid, empty output. Undecodable input (`TW862`), a fatal parser failure (over-long line, too many lines, a streaming delimiter, a rejected JSON document, an unsupported protocol version, …) and input marked `--truncated` (`TW405`) reject the whole output (exit code 8).
 - **Inert.** Nothing is run, opened or resolved, and no store, history or directory is touched.
 - **Interactive input is refused.** If standard input is a console, the command fails at once (exit code 2, `TW859`) without reading. A pipe whose writer never closes it is waited for until Ctrl+C (exit code 130).
 - A valid result proves neither that a script is safe nor that it is authorized.
@@ -315,12 +317,13 @@ Diagnostic objects always have all seven fields. `source` is `cli`, `discovery`,
 Conventions:
 
 - Properties are written in a fixed order, and lists are in a deterministic order (discovery order; records oldest first; diagnostics in production order).
-- Every documented property is always present; a value that does not apply is `null`, never omitted. (`executionPolicyChecked` exists only in the PowerShell entry of `doctor`.)
+- Every documented property is always present; a value that does not apply is `null`, never omitted. Exceptions: `executionPolicyChecked` exists only in the PowerShell entry of `doctor`, and in plugin output, `format` and `visual` are written only where there are any (see below). New optional properties can be added within schema version 1; existing ones keep their names, types and meanings.
 - Status values are the names of the existing enumerations (`PluginTrustStatus`, `PluginExecutionStatus`, `PluginApprovalStatus`, `PluginRevocationStatus`, `PluginInspectionStatus`, `PluginRootStatus`, `StorageLocationStatus`, `StorageFileStatus`, `InterpreterLookupStatus`, `RunHistoryReadStatus`, `RunHistoryWriteStatus`, `RunPublication`, `ProcessCleanupStatus`, `ExecutionTerminationReason`, `InterpreterKind`, `InterpreterSource`, `StandardOutputEncoding`, `PluginLanguage`, `PluginExecutionSupport`). New members may be added; existing names do not change.
 - Timestamps are UTC, `yyyy-MM-ddTHH:mm:ss.fffffffZ`. Durations are `…Milliseconds`, sizes `…Bytes` or `bytes`.
 - The document is ASCII: `System.Text.Json` with `JavaScriptEncoder.Default` escapes every non-ASCII, control and HTML-sensitive character (`\u00E9`, `\u001B`, `\u0027`). Strings keep their exact values otherwise (identities, paths, labels, arguments, URLs), so consumers get machine-readable identities, but must still render them as untrusted text. Unpaired UTF-16 surrogates, which JSON cannot carry, become U+FFFD; such identities can never be approved (`TW510`).
 - No exception, stack trace or exception message is ever serialized; unexpected failures report only the exception type (`TW851`).
 - Output-defined actions keep their structure: `{"type":"command","executable":…,"arguments":[…],"terminal":…,"refresh":…}`, `{"type":"url","url":<Uri.OriginalString>,"refresh":…}`, `{"type":"refresh","refresh":true}`, or `null`. There is no command-line string.
+- Plugin output of both protocols has the same form. An item or title with a colour, font, size, length or `trim=false` has a `format` object (`color` with `light` and `dark` as `#RRGGBB`, `font`, `size`, `length`, each only if given, and `trim`). A title of the JSON protocol with a visual has a `visual` object: `icon`, `progress`, `badge` and `sparkline`, each only if given, and `description`, the same in words. `line` is the line the entry's line or object starts on.
 - Size: results are bounded by the existing limits (500 plugins with bounded metadata, 2,048 menu nodes of at most 4,096-character values, 200 records, 64 diagnostics per operation and 256 parser diagnostics). With escaping, the largest possible documents are tens of megabytes (a full `list` of 500 plugins with maximal metadata); typical documents are a few kilobytes.
 
 ### Results
@@ -359,8 +362,10 @@ A command stopped by an invalid root has the result `{ "root": …, "rootStatus"
                  "stderr": { "bytes": 0, "truncated": false, "shown": false, "text": null },
                  "cleanup": { "status": "Exited", "rootExitConfirmed": true, "jobObjectAssigned": true, "remainingJobProcesses": 0 } },
   "publication": { "status": "Published", "trustStatus": "Approved", "trustCheckCancelled": false, "withheldByFinalCheck": false },
+  "outputProtocol": "Json1",
   "output": { "titles": [ { "text": "...", "displayText": "...", "tooltip": null, "disabled": false, "checked": false,
-                            "action": null, "showInDropdown": true } ],
+                            "action": null, "showInDropdown": true,
+                            "visual": { "icon": "cpu", "progress": 24, "description": "icon cpu, progress 24%" } } ],
               "items": [ { "type": "item", "line": 3, "text": "...", "displayText": "...", "tooltip": null, "disabled": false,
                            "checked": false, "action": { "type": "url", "url": "https://example.com/", "refresh": false },
                            "children": [] },
@@ -369,9 +374,9 @@ A command stopped by an invalid root has the result `{ "root": …, "rootStatus"
                "recordedPublication": "Published", "recordedPublicationTrustStatus": "Approved" } }
 ```
 
-`output` is `null` unless `publication.status` is `Published`. `publication.status`, `trustStatus` and `trustCheckCancelled` describe the final decision. `history.recordedPublication` and `recordedPublicationTrustStatus` are what the record holds (the check right after the run), or `null` when nothing was recorded. `stderr.text` is `null` unless `--show-stderr` was given.
+`output` is `null` unless `publication.status` is `Published`. `outputProtocol` (Phase 10) is `Text`, `Json1` or `Unsupported`, the protocol the complete, decoded output selected, accepted or not, or `null` when there was none. `publication.status`, `trustStatus` and `trustCheckCancelled` describe the final decision. `history.recordedPublication` and `recordedPublicationTrustStatus` are what the record holds (the check right after the run), or `null` when nothing was recorded. `stderr.text` is `null` unless `--show-stderr` was given.
 
-`validate-output`: `input` (`bytes` (`null` over the limit), `limitBytes`, `limitExceeded`, `encoding`, `markedTruncated`), `parseStatus` (`Complete`, `Failed`, or `null` when nothing was parsed), `diagnosticsTruncated` (`null` when nothing was parsed), `output` (as for `run`, or `null`).
+`validate-output`: `input` (`bytes` (`null` over the limit), `limitBytes`, `limitExceeded`, `encoding`, `markedTruncated`), `parseStatus` (`Complete`, `Failed`, or `null` when nothing was parsed), `protocol` (Phase 10: `Text`, `Json1`, `Unsupported`, or `null` when nothing was parsed), `diagnosticsTruncated` (`null` when nothing was parsed), `output` (as for `run`, or `null`).
 
 `doctor`: `version`, `platform` (`windows`, `supported`, `osVersion`, `runtime`), `pluginRoot` (`path`, `source` `default`/`option`, `status`, `overlapsStorage`), `trustStore` and `runHistory` (`directory`, `source`, `directoryStatus`, `file`, `fileStatus`, `contentChecked`), `interpreters` (`language`, `status`, `configured`, `path`, `kind`, `source`, `authenticated`, `versionChecked`, for PowerShell `executionPolicyChecked`, `diagnostics`), `deferredLanguages`, `limits`, `problems` (strings).
 
@@ -387,6 +392,7 @@ Everything that comes from plugin files, metadata, plugin output, standard error
 - **Identities and paths are unambiguous** (plugin identity, plugin root, data directory, validated file, interpreter and history paths): a backslash directly followed by `u` is shown as `\u005C` (so `C:\x\u200Bdir`, a directory literally named `u200Bdir`, is shown as `C:\x\u005Cu200Bdir`, unlike a name holding an invisible U+200B, shown as `C:\x\u200Bdir`), a space at the start or end is shown as `\u0020`, and they are never shortened. Other backslashes are kept, so Windows paths stay readable and pasteable. In diagnostics, paths are quoted with `PluginDiagnosticText` (which doubles every backslash and escapes `'`) and then get the same invisible-character escapes.
 - **Kept:** letters of every script, combining marks, emoji, spaces (including runs of spaces inside a value) and punctuation. In other text than identities and paths, backslashes are kept as they are, so a value may look as if it contained an escape, but it can never hide a character.
 - **Bounded:** labels and messages are cut at 512 to 2,048 characters with `...`; identities and paths are bounded only by their own limits (4,096 characters); standard error is shown as its last 100 lines of at most 500 characters, already sanitized by the engine and escaped again here.
+- **Formatting and visuals** are shown in words on lines of their own (`color: …`, `visual: icon cpu, progress 24%`); a badge is display text, a font name other text.
 - **Actions** are shown as inert data: `executable: "…"` and `argument[0]: "…"` on separate lines, in JSON-style quotes with `"` and `\` escaped, never joined into a command line; URLs as `Uri.OriginalString` in quotes, so escaped characters such as `%0A` are never decoded. Every action is marked as not run or not opened.
 - Diagnostics are TrayWisp's own messages (which never repeat plugin output; paths in them are quoted and escaped with `PluginDiagnosticText`) and are escaped once more.
 - TrayWisp writes no colour, cursor or other terminal formatting of its own.

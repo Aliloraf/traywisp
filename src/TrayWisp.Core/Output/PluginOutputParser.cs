@@ -7,7 +7,8 @@ namespace TrayWisp.Core.Output;
 /// Parses SwiftBar/xbar-style text output (decoded stdout) into a <see cref="PluginOutput"/>. The parser is
 /// a pure function: it never runs, opens, resolves or fetches anything, never throws for any input, and
 /// always produces the same result for the same text. The grammar, limits and recovery rules are specified
-/// in docs/output-protocol.md.
+/// in docs/output-protocol.md. Output that may be marked as JSON goes through <see cref="PluginOutputProtocol.Parse"/>,
+/// which uses this parser for everything unmarked.
 /// </summary>
 public static class PluginOutputParser
 {
@@ -163,7 +164,7 @@ public static class PluginOutputParser
                 _seenContent = true;
                 if (line.TrimStart().StartsWith('{'))
                 {
-                    Add(PluginDiagnosticSeverity.Warning, OutputDiagnosticCode.JsonNotSupported, "The output looks like JSON. Only the SwiftBar/xbar text format is supported; it was parsed as text.", number);
+                    Add(PluginDiagnosticSeverity.Warning, OutputDiagnosticCode.JsonNotSupported, $"The output looks like JSON but does not start with the line '{PluginOutputProtocol.JsonVersion1Marker}'; it was parsed as text.", number);
                 }
             }
 

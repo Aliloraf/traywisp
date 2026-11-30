@@ -210,6 +210,8 @@ An invalid (`TW811`), oversized (`TW813`), over-full (`TW814`) or newer-version 
 
 Messages are English, never contain plugin output, and quote paths with `PluginDiagnosticText`.
 
+Output diagnostics are `TW400`–`TW499`: the text format's in [output-protocol.md](output-protocol.md#diagnostics), and the JSON protocol's `TW450`–`TW462` (Phase 10) in [json-output-protocol.md](json-output-protocol.md#diagnostics). A run's record holds their codes and severities like every other code: never a message, a position, a name or anything else of a document. A number outside of its exact range is `TW458` (`size`, `length`) or `TW459` (`progress`, `sparkline`) even if it would round to a bound; a tab that became a space in a label has no diagnostic, unlike the conversions `TW420` reports. The record format did not change, and the protocol of an output is not recorded.
+
 ## Removing the history
 
 There is no clear command in this phase. To remove the history, close every TrayWisp process and delete `%LOCALAPPDATA%\TrayWisp\diagnostics\history.json` (or the file under your `--data-dir`); `history.json.lock` may be deleted too. Delete nothing in the `trust` directory: it holds your approvals, and deleting it revokes all of them.

@@ -4,7 +4,7 @@ TrayWisp is a planned open-source, lightweight, script-powered desktop customiza
 
 TrayWisp takes ideas from SwiftBar, xbar, Crossbar, YASB and Zebar. It is an independent implementation, not affiliated with any of those projects, and contains none of their source code.
 
-> **Status: early development.** Phase 0 (project foundation), Phase 1 (plugin models, discovery and metadata), Phase 2 (text output parser), Phase 3 (plugin trust and approval), Phase 4 (script execution engine), Phase 5 (scheduling and hot reload), Phase 6 (CLI and plugin diagnostics), Phase 7 (native Windows system tray and output-driven actions), Phase 8 (plugin management interface) and Phase 9 (customizable status bar, awaiting review) are implemented. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: early development.** Phase 0 (project foundation), Phase 1 (plugin models, discovery and metadata), Phase 2 (text output parser), Phase 3 (plugin trust and approval), Phase 4 (script execution engine), Phase 5 (scheduling and hot reload), Phase 6 (CLI and plugin diagnostics), Phase 7 (native Windows system tray and output-driven actions), Phase 8 (plugin management interface), Phase 9 (customizable status bar) and Phase 10 (JSON output protocol and plugin authoring documentation, awaiting review) are implemented. See [docs/roadmap.md](docs/roadmap.md).
 
 ## What exists today
 
@@ -22,13 +22,13 @@ TrayWisp takes ideas from SwiftBar, xbar, Crossbar, YASB and Zebar. It is an ind
 | Scheduling and hot reload | Implemented: one scheduler per plugin folder runs approved interval plugins on their schedule and manual plugins on request, through the execution engine and its launch-time trust check, with a global concurrency limit (default 4), no overlapping runs of one plugin, failure backoff, a debounced file system watcher plus periodic reconciliation, cancellation and output withdrawal when a plugin is changed, revoked, disabled or removed, permanent blocking of plugins whose process cleanup could not be confirmed, immutable snapshots and bounded shutdown. See [docs/scheduling.md](docs/scheduling.md). Used by the tray host; the CLI runs one plugin per invocation without it. |
 | Bounded local diagnostics | Implemented: a run history of structured summaries (no output, no messages, no paths of roots or interpreters) in `%LOCALAPPDATA%\TrayWisp\diagnostics`, at most 200 records and 1 MiB, locked, atomically replaced, never sent anywhere. See [docs/diagnostics.md](docs/diagnostics.md). |
 | Plugin management window | Implemented (Phase 8; not yet verified manually on a desktop): tracked plugins with search, filters and independent enabled, approval, activity and last-run statuses; safe source review with the fingerprint of exactly the bytes shown; explicit graphical approval and revocation; enable/disable with persistent preferences that apply before anything can run; Run now through the scheduler; diagnostics and the CLI's run history. Adding and removing plugin files stays manual. See [docs/plugin-management.md](docs/plugin-management.md). |
-| Customizable status bar | Implemented (Phase 9, awaiting review; not yet verified manually on a desktop): an optional floating bar, off by default, that shows the titles of your plugins as persistent text in left, center and right groups; top or bottom edge; the primary, one selected or all monitors (at most 8), per-monitor DPI aware; configurable colours, font, sizes and opacity; titles and menus whose actions go through the same provenance, trust checks and confirmations as the tray's; a settings window with a draft, a preview and conflict-safe saving; it hides for fullscreen applications as far as they can be detected. It runs, approves and enables nothing. Reserving screen space (an app bar) is deferred. See [docs/status-bar.md](docs/status-bar.md). |
-| Versioned JSON output and extended plugin protocol | Planned (Phase 10) |
+| Customizable status bar | Implemented (Phase 9; not yet verified manually on a desktop): an optional floating bar, off by default, that shows the titles of your plugins as persistent text in left, center and right groups; top or bottom edge; the primary, one selected or all monitors (at most 8), per-monitor DPI aware; configurable colours, font, sizes and opacity; titles and menus whose actions go through the same provenance, trust checks and confirmations as the tray's; a settings window with a draft, a preview and conflict-safe saving; it hides for fullscreen applications as far as they can be detected. It runs, approves and enables nothing. Reserving screen space (an app bar) is deferred. See [docs/status-bar.md](docs/status-bar.md). |
+| Versioned JSON output protocol | Implemented (Phase 10, awaiting review; not yet verified manually on a desktop): output whose first line is exactly `TRAYWISP-JSON/1` is one strict JSON document with the same titles, menus, formatting and actions as text, and with built-in icons, progress, badges and sparklines on titles; rejected whole on the first problem, never guessed and never parsed as text. See [docs/json-output-protocol.md](docs/json-output-protocol.md), the [schema](schemas/plugin-output-v1.schema.json), the [authoring guide](docs/plugin-authoring.md) and [compatibility](docs/plugin-compatibility.md). |
 
 ## Product direction (planned)
 
 - **Drop-and-run plugins.** Scripts in a plugin folder will be picked up automatically. A script will never run until you approve it.
-- **Familiar output format.** Plugins will print text in the SwiftBar/xbar style. A versioned JSON format is planned for richer output.
+- **Familiar output format.** Plugins print text in the SwiftBar/xbar style, or TrayWisp's versioned JSON for richer output.
 - **Any installed interpreter.** PowerShell, Python and other interpreters that are already installed. TrayWisp will not bundle interpreters.
 - **Efficient and robust.** Interval scheduling, hot reload, execution timeouts, bounded output, cancellation and best-effort process-tree termination.
 - **Native Windows surfaces.** System tray icons and menus, a customizable status bar for persistent text, and a plugin management interface.
@@ -160,7 +160,7 @@ A plugin is a script whose file name follows `name[.interval].extension`, for ex
 
 ```text
 src/
-  TrayWisp.Core/       Platform-independent plugin models, file-name, metadata and output parsers, trust models
+  TrayWisp.Core/       Platform-independent plugin models, file-name, metadata and output (text and JSON) parsers, trust models
   TrayWisp.Runtime/    Plugin discovery, trust, the execution engine, the scheduler and the run history
   TrayWisp.Cli/        Command-line application (traywisp.exe): commands, parser, terminal-safe text and JSON output
   TrayWisp.Desktop/    WPF tray host (TrayWisp.Desktop.exe): lifecycle, presentation, the Windows Forms notification-area adapter, plugin management
@@ -172,10 +172,14 @@ tests/
   TrayWisp.TestHelper/ Controlled stand-in interpreter used by the execution tests (not shipped)
 plugins/
   examples/            Sample plugin scripts
+schemas/               JSON Schema of the JSON output protocol
 docs/
   architecture.md      Projects, dependency rules, platform constraints
   plugin-format.md     File names, metadata, discovery, diagnostics, compatibility
   output-protocol.md   Plugin output text format, actions, limits, compatibility
+  json-output-protocol.md  The JSON output protocol: marker, document, visuals, limits, diagnostics
+  plugin-authoring.md  How to write, validate, approve and diagnose a plugin
+  plugin-compatibility.md  SwiftBar, xbar, Crossbar and the two output formats
   trust-model.md       Plugin approval, fingerprints, trust checks, approval store
   execution-engine.md  Interpreter resolution, process execution, capture, encoding, cleanup
   scheduling.md        Scheduling, hot reload, reconciliation, publication, shutdown
@@ -191,7 +195,10 @@ docs/
 
 - [Architecture](docs/architecture.md)
 - [Plugin format](docs/plugin-format.md)
-- [Output protocol](docs/output-protocol.md)
+- [Writing plugins](docs/plugin-authoring.md)
+- [Output protocol (text)](docs/output-protocol.md)
+- [JSON output protocol](docs/json-output-protocol.md)
+- [Plugin compatibility](docs/plugin-compatibility.md)
 - [Trust model](docs/trust-model.md)
 - [Execution engine](docs/execution-engine.md)
 - [Scheduling and hot reload](docs/scheduling.md)

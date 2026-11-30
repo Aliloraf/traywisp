@@ -3,27 +3,28 @@ using System.Globalization;
 
 namespace TrayWisp.Core.Output;
 
-/// <summary>Whether <see cref="PluginOutputParser.Parse"/> produced a usable result.</summary>
+/// <summary>Whether parsing produced a usable result.</summary>
 public enum OutputParseStatus
 {
     /// <summary>
-    /// Every line was processed. Malformed lines may have been dropped or had their parameters ignored;
-    /// <see cref="PluginOutputParseResult.Diagnostics"/> says which.
+    /// Every line was processed. Malformed lines of the text format may have been dropped or had their parameters ignored;
+    /// <see cref="PluginOutputParseResult.Diagnostics"/> says which. A JSON document was accepted completely.
     /// </summary>
     Complete,
 
     /// <summary>
     /// The output is unusable as a whole: it exceeded a global limit (including the line-length limit), was
-    /// reported as truncated by the caller, or uses unsupported streaming. <see cref="PluginOutputParseResult.Output"/>
+    /// reported as truncated by the caller, uses unsupported streaming, or is marked as JSON and is not a valid document of a
+    /// supported version. <see cref="PluginOutputParseResult.Output"/>
     /// is <see cref="PluginOutput.Empty"/>, so no partial menu or action is exposed.
     /// </summary>
     Failed,
 }
 
-/// <summary>Result of <see cref="PluginOutputParser.Parse"/>.</summary>
+/// <summary>Result of <see cref="PluginOutputProtocol.Parse"/> and <see cref="PluginOutputParser.Parse"/>.</summary>
 public sealed class PluginOutputParseResult
 {
-    internal PluginOutputParseResult(OutputParseStatus status, PluginOutput output, ImmutableArray<OutputDiagnostic> diagnostics, bool diagnosticsTruncated)
+    internal PluginOutputParseResult(OutputParseStatus status, PluginOutput output, ImmutableArray<OutputDiagnostic> diagnostics, bool diagnosticsTruncated, OutputProtocol protocol = OutputProtocol.Text)
     {
         if (status == OutputParseStatus.Failed && !ReferenceEquals(output, PluginOutput.Empty))
         {
@@ -34,7 +35,14 @@ public sealed class PluginOutputParseResult
         Output = output;
         Diagnostics = diagnostics;
         DiagnosticsTruncated = diagnosticsTruncated;
+        Protocol = protocol;
     }
+
+    /// <summary>
+    /// The protocol the output selected, also when it was rejected. For truncated output, what the available text selects.
+    /// <see cref="PluginOutputParser"/> itself knows only <see cref="OutputProtocol.Text"/>.
+    /// </summary>
+    public OutputProtocol Protocol { get; }
 
     /// <summary>Whether the output was usable.</summary>
     public OutputParseStatus Status { get; }
@@ -54,10 +62,13 @@ public sealed class PluginOutputParseResult
 
     /// <summary><see langword="true"/> if some diagnostics were not recorded because of the diagnostic limit.</summary>
     public bool DiagnosticsTruncated { get; }
+
+    internal PluginOutputParseResult With(OutputProtocol protocol) =>
+        protocol == Protocol ? this : new PluginOutputParseResult(Status, Output, Diagnostics, DiagnosticsTruncated, protocol);
 }
 
 /// <summary>
-/// Parsed SwiftBar/xbar-style text output: the header titles and the dropdown menu. The model is immutable
+/// Parsed plugin output, of the text format or the JSON protocol: the titles and the dropdown menu. The model is immutable
 /// and inert. Actions are untrusted requests, not permission to run anything.
 /// </summary>
 public sealed class PluginOutput
@@ -81,10 +92,10 @@ public sealed class PluginOutput
     public ImmutableArray<MenuNode> Items { get; }
 }
 
-/// <summary>A header title line.</summary>
+/// <summary>A title: a header line of the text format, or an element of <c>titles</c>.</summary>
 public sealed class OutputTitle
 {
-    internal OutputTitle(MenuItem item, bool showInDropdown)
+    internal OutputTitle(MenuItem item, bool showInDropdown, OutputVisual? visual = null)
     {
         if (!item.Children.IsEmpty)
         {
@@ -93,16 +104,23 @@ public sealed class OutputTitle
 
         Item = item;
         ShowInDropdown = showInDropdown;
+        Visual = visual;
     }
 
     /// <summary>The title's text, formatting and action. <see cref="MenuItem.Children"/> is always empty.</summary>
     public MenuItem Item { get; }
 
     /// <summary>
-    /// <see langword="false"/> when the title declared <c>dropdown=false</c>: it is shown only in the status
-    /// area, not repeated at the top of the dropdown menu.
+    /// <see langword="false"/> when the title declared <c>dropdown=false</c> (<c>"showInDropdown": false</c>): it is shown only
+    /// in the status area, not repeated at the top of the dropdown menu.
     /// </summary>
     public bool ShowInDropdown { get; }
+
+    /// <summary>
+    /// What is drawn beside the label, or <see langword="null"/>. Decoration of this title: never an action target of its own,
+    /// and never a replacement of the label. Always <see langword="null"/> for the text format.
+    /// </summary>
+    public OutputVisual? Visual { get; }
 }
 
 /// <summary>A dropdown menu entry: either a <see cref="MenuItem"/> or a <see cref="MenuSeparator"/>.</summary>
@@ -113,7 +131,10 @@ public abstract class MenuNode
         Line = line;
     }
 
-    /// <summary>One-based physical line number of the output line that produced this node.</summary>
+    /// <summary>
+    /// One-based physical line number, in the output, of the line that produced this node. For the JSON protocol, the line its
+    /// object starts on (the marker is line 1), which several nodes can share.
+    /// </summary>
     public int Line { get; }
 }
 

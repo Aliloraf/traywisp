@@ -193,13 +193,20 @@ public static class PluginSchedulingPolicy
     /// <summary>Estimated bytes of a <see cref="Uri"/> object, in addition to three copies of its text (original, parsed and absolute forms).</summary>
     public const long UriCost = 192;
 
+    /// <summary>Estimated bytes of a title's visual object, in addition to its badge and its sparkline array.</summary>
+    public const long VisualCost = 96;
+
+    /// <summary>Estimated bytes per sparkline sample.</summary>
+    public const long SampleCost = 8;
+
     /// <summary>
     /// A conservative estimate, in bytes, of the memory a retained output occupies, computed from the retained object
     /// model: <see cref="OutputBaseCost"/>; per title and menu node <see cref="NodeCost"/>; per string (label, tooltip,
-    /// font, command executable and each command argument) <see cref="StringCost"/> plus two bytes per UTF-16 code unit;
+    /// font, badge, command executable and each command argument) <see cref="StringCost"/> plus two bytes per UTF-16 code unit;
     /// per non-empty submenu and argument list <see cref="ArrayCost"/> plus <see cref="ReferenceCost"/> per element; per
     /// non-default format and colour <see cref="FormatCost"/>; per command or URL action <see cref="ActionCost"/>; per URL
-    /// <see cref="UriCost"/> plus three copies of its text. Shared instances (the default format, the refresh action,
+    /// <see cref="UriCost"/> plus three copies of its text; per visual <see cref="VisualCost"/>, and per sparkline
+    /// <see cref="ArrayCost"/> plus <see cref="SampleCost"/> per sample. Shared instances (the default format, the refresh action,
     /// empty arrays) cost nothing. Used for the scheduler's aggregate output budget.
     /// </summary>
     /// <remarks>
@@ -215,6 +222,7 @@ public static class PluginSchedulingPolicy
         foreach (OutputTitle title in output.Titles)
         {
             cost = Add(cost, ItemCost(title.Item));
+            cost = Add(cost, VisualCostOf(title.Visual));
         }
 
         return Add(cost, NodesCost(output.Items));
@@ -270,6 +278,17 @@ public static class PluginSchedulingPolicy
         }
 
         return cost;
+    }
+
+    private static long VisualCostOf(OutputVisual? visual)
+    {
+        if (visual is null)
+        {
+            return 0;
+        }
+
+        long cost = Add(VisualCost, StringCostOf(visual.Badge));
+        return visual.Sparkline.IsEmpty ? cost : Add(cost, Add(ArrayCost, Multiply(visual.Sparkline.Length, SampleCost)));
     }
 
     private static long StringCostOf(string? value) => value is null ? 0 : Add(StringCost, Multiply(value.Length, 2));

@@ -189,6 +189,8 @@ There is no downloading, updating, marketplace, archive or dependency installati
 - **Diagnostics** shows the recent management operations, the selected plugin's file and last-run diagnostics, the scheduler's, the latest scan's and the host's own diagnostics, with their existing codes and severities, newest first, bounded by their sources (64 each) and to 600 characters per message, and the storage locations.
 - **History** reads the CLI's run history (`PluginRunHistory.Read`, unchanged: read-only, strict, bounded to 200 records) when you choose **Read history**, and shows only records of this plugin folder, by the existing root identity. Missing, empty, corrupt, unsupported and unavailable histories are reported as such. The tray still writes no history.
 
+The window shows no plugin output, of either protocol: a run that failed because its JSON was rejected is an ordinary failed run whose codes (`TW450`–`TW462`, [json-output-protocol.md](json-output-protocol.md#diagnostics)) and fixed messages are listed here. To see output, validate a sample with `traywisp validate-output` or run the plugin once with `traywisp run`.
+
 Nothing is persisted about source, output, arguments or URLs, and there is no telemetry.
 
 ## Architecture

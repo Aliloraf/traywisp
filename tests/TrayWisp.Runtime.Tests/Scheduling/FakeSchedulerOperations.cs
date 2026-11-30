@@ -527,7 +527,10 @@ internal sealed class FakeSchedulerOperations(PluginRoot root) : SchedulerOperat
         };
         if (status == PluginExecutionStatus.Succeeded)
         {
-            details.Output = PluginOutputParser.Parse(output ?? string.Empty).Output;
+            // The engine's dispatcher, so that a fake run can print either protocol. A fake run never succeeds with rejected output.
+            PluginOutputParseResult parsed = PluginOutputProtocol.Parse(output ?? string.Empty);
+            Xunit.Assert.Equal(OutputParseStatus.Complete, parsed.Status);
+            details.Output = parsed.Output;
         }
 
         return new PluginExecutionResult(status, id, details);

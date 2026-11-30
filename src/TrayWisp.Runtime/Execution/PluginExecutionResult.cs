@@ -103,6 +103,7 @@ public sealed class PluginExecutionResult
         Diagnostics = details.Diagnostics;
         TrustDiagnostics = details.TrustDiagnostics;
         OutputDiagnostics = details.OutputDiagnostics;
+        OutputProtocol = details.OutputProtocol;
 
         // Only a successful, authorized run publishes output, and always together with the approval that authorized it.
         Output = status == PluginExecutionStatus.Succeeded && Approval is not null ? details.Output : null;
@@ -208,6 +209,12 @@ public sealed class PluginExecutionResult
 
     /// <summary>The output parser's diagnostics (<c>TW400</c>–<c>TW499</c>), unchanged. Empty when the output was not parsed.</summary>
     public ImmutableArray<OutputDiagnostic> OutputDiagnostics { get; }
+
+    /// <summary>
+    /// The output protocol the complete, decoded standard output selected, whether or not it was accepted;
+    /// <see langword="null"/> when nothing was parsed as complete output.
+    /// </summary>
+    public OutputProtocol? OutputProtocol { get; }
 }
 
 // Everything a result is built from, collected while a run progresses.
@@ -260,4 +267,6 @@ internal sealed class ResultDetails
     public ImmutableArray<TrustDiagnostic> TrustDiagnostics { get; set; } = [];
 
     public ImmutableArray<OutputDiagnostic> OutputDiagnostics { get; set; } = [];
+
+    public OutputProtocol? OutputProtocol { get; set; }
 }

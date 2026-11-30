@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:traywisp:plugin-output:1",
+  "title": "TrayWisp JSON output, version 1",
+  "description": "The JSON document after the TRAYWISP-JSON/1 marker line, which is not part of it. TrayWisp's parser is authoritative; docs/json-output-protocol.md lists the rules this schema cannot express.",
+  "type": "object",
+  "properties": {
+    "titles": { "type": "array", "maxItems": 64, "default": [], "items": { "$ref": "#/$defs/title" } },
+    "items": { "type": "array", "maxItems": 2048, "default": [], "items": { "$ref": "#/$defs/node" } }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "title": {
+      "type": "object",
+      "properties": {
+        "text": { "$ref": "#/$defs/label" },
+        "format": { "$ref": "#/$defs/format" },
+        "disabled": { "type": "boolean", "default": false },
+        "checked": { "type": "boolean", "default": false },
+        "showInDropdown": { "type": "boolean", "default": true },
+        "action": { "$ref": "#/$defs/action" },
+        "visual": { "$ref": "#/$defs/visual" }
+      },
+      "required": ["text"],
+      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/noActionWhenDisabled" }]
+    },
+    "node": {
+      "oneOf": [{ "$ref": "#/$defs/item" }, { "$ref": "#/$defs/separator" }]
+    },
+    "item": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "item" },
+        "text": { "$ref": "#/$defs/label" },
+        "format": { "$ref": "#/$defs/format" },
+        "disabled": { "type": "boolean", "default": false },
+        "checked": { "type": "boolean", "default": false },
+        "action": { "$ref": "#/$defs/action" },
+        "children": { "type": "array", "maxItems": 2048, "default": [], "items": { "$ref": "#/$defs/node" } }
+      },
+      "required": ["type", "text"],
+      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/noActionWhenDisabled" }, { "$ref": "#/$defs/noActionWithChildren" }]
+    },
+    "separator": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "separator" }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "noActionWhenDisabled": {
+      "if": { "properties": { "disabled": { "const": true } }, "required": ["disabled"] },
+      "then": { "not": { "required": ["action"] } }
+    },
+    "noActionWithChildren": {
+      "if": { "properties": { "children": { "minItems": 1 } }, "required": ["children"] },
+      "then": { "not": { "required": ["action"] } }
+    },
+    "label": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "format": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "oneOf": [
+            { "$ref": "#/$defs/color" },
+            {
+              "type": "object",
+              "properties": {
+                "light": { "$ref": "#/$defs/color" },
+                "dark": { "$ref": "#/$defs/color" }
+              },
+              "required": ["light", "dark"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "font": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "size": { "type": "number", "minimum": 1, "maximum": 256 },
+        "length": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "trim": { "type": "boolean", "default": true },
+        "tooltip": { "type": "string", "maxLength": 4096 }
+      },
+      "additionalProperties": false
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^(#[0-9A-Fa-f]{3}|#[0-9A-Fa-f]{6}|[A-Za-z]{3,20})$"
+    },
+    "visual": {
+      "type": "object",
+      "properties": {
+        "icon": {
+          "enum": ["cpu", "memory", "battery", "charging", "clock", "calendar", "network", "wifi", "disk", "temperature", "activity", "notification", "warning", "check"]
+        },
+        "progress": { "type": "number", "minimum": 0, "maximum": 100 },
+        "badge": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "sparkline": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 64,
+          "items": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false,
+      "allOf": [
+        { "not": { "required": ["progress", "badge"] } },
+        { "not": { "required": ["progress", "sparkline"] } },
+        { "not": { "required": ["badge", "sparkline"] } }
+      ]
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "refresh" }
+          },
+          "required": ["type"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "url" },
+            "url": { "type": "string", "minLength": 1, "maxLength": 4096, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://" },
+            "refreshAfter": { "type": "boolean", "default": false }
+          },
+          "required": ["type", "url"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": { "const": "command" },
+            "executable": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "arguments": { "type": "array", "maxItems": 32, "default": [], "items": { "type": "string", "maxLength": 4096 } },
+            "refreshAfter": { "type": "boolean", "default": false }
+          },
+          "required": ["type", "executable"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

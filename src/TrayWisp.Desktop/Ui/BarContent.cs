@@ -126,6 +126,7 @@ internal sealed class BarContent : Border
         Padding = new Thickness(style.Padding, 0, style.Padding, 0);
         BorderBrush = Brush(style.Foreground);
         BorderThickness = new Thickness(style.IsHighContrast ? 1 : 0);
+        Resources["Bar.Background"] = Brush(style.Background);
         Resources["Bar.Foreground"] = Brush(style.Foreground);
         Resources["Bar.Muted"] = Brush(style.Muted);
         Resources["Bar.Accent"] = Brush(style.Accent);
@@ -272,12 +273,21 @@ internal sealed class BarPanel : Panel
         return _hostWidth + Widgets.Sum(widget => widget.NaturalWidth + spacing) + (2 * (_content.Look?.Padding ?? 0));
     }
 
-    private StatusBarArrangement Arrange(Size size) => StatusBarLayoutPolicy.Arrange(
-        new StatusBarLayoutRequest(size.Width, _hostWidth, _overflowWidth, _content.Look?.Spacing ?? 0, Natural(_left), Natural(_center), Natural(_right))
-        {
-            Padding = _content.Look?.Padding ?? 0,
-            Height = size.Height,
-        });
+    // Decorations get only what the labels leave, so they never collapse or trim a widget.
+    private StatusBarArrangement Arrange(Size size)
+    {
+        double spacing = _content.Look?.Spacing ?? 0;
+        double padding = _content.Look?.Padding ?? 0;
+        ImmutableArray<StatusBarNaturalWidths> natural = [.. Widgets.Select(widget => widget.Natural)];
+        double available = size.Width - _hostWidth - (2 * StatusBarLayoutPolicy.Padding(size.Width, padding, _hostWidth)) - (natural.Length * spacing);
+        ImmutableArray<double> widths = StatusBarDecorationPolicy.Widths(natural, available);
+        return StatusBarLayoutPolicy.Arrange(
+            new StatusBarLayoutRequest(size.Width, _hostWidth, _overflowWidth, spacing, widths[.._left.Length], widths[_left.Length..^_right.Length], widths[^_right.Length..])
+            {
+                Padding = padding,
+                Height = size.Height,
+            });
+    }
 
     // Assistive technology can invoke a control that is not shown; like the mouse, it then does nothing.
     private void RaiseHost()
@@ -295,8 +305,6 @@ internal sealed class BarPanel : Panel
             _content.Raise(new BarOverflowInput(Collapsed));
         }
     }
-
-    private static ImmutableArray<double> Natural(ImmutableArray<BarWidget> widgets) => [.. widgets.Select(widget => widget.NaturalWidth)];
 
     private static void MeasureAt(ImmutableArray<BarWidget> widgets, ImmutableArray<StatusBarSlot> slots, double height)
     {
@@ -395,7 +403,9 @@ internal sealed class BarWidget : Panel
     public Rectangle Separator { get; }
 
     // What the widget would take if there were room for everything: independent of what it is given.
-    public double NaturalWidth => Math.Min(StatusBarLayoutPolicy.MaxWidgetWidth, _segments.Sum(segment => segment.NaturalWidth) + (SegmentSpacing * Math.Max(0, _segments.Count - 1)));
+    public double NaturalWidth => Natural.Full;
+
+    public StatusBarNaturalWidths Natural => new(Total(static segment => segment.Natural.Label), Total(static segment => segment.Natural.Icon), Total(static segment => segment.Natural.Full));
 
     internal IReadOnlyList<BarSegmentButton> Segments => _segments;
 
@@ -482,17 +492,26 @@ internal sealed class BarWidget : Panel
         return finalSize;
     }
 
-    private ImmutableArray<double> Widths(double available) =>
-        StatusBarLayoutPolicy.Distribute([.. _segments.Select(segment => segment.NaturalWidth)], SegmentSpacing, available);
+    private ImmutableArray<double> Widths(double available) => StatusBarLayoutPolicy.Distribute(
+        StatusBarDecorationPolicy.Widths([.. _segments.Select(segment => segment.Natural)], available - (SegmentSpacing * Math.Max(0, _segments.Count - 1))),
+        SegmentSpacing,
+        available);
+
+    private double Total(Func<BarSegmentButton, double> natural) =>
+        Math.Min(StatusBarLayoutPolicy.MaxWidgetWidth, _segments.Sum(natural) + (SegmentSpacing * Math.Max(0, _segments.Count - 1)));
 }
 
 // One title, or a widget's placeholder. A click carries the segment that was shown when the button was pressed, even when newer
 // output with the same text is shown by then; whether its action is still current is checked elsewhere.
 internal sealed class BarSegmentButton : Button
 {
+    // Sums of widths in whole device pixels are not exact.
+    private const double Tolerance = 1e-6;
+
     private readonly BarContent _content;
     private readonly BarWidget _widget;
     private readonly TextBlock _text = new() { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly BarSegmentContent _shown;
     private BarSegment? _segment;
     private (bool Pressed, BarSegment? Segment) _press;
     private bool _released;
@@ -501,16 +520,19 @@ internal sealed class BarSegmentButton : Button
     {
         _content = content;
         _widget = widget;
-        Content = _text;
+        _shown = new BarSegmentContent(_text, () => _content.Panel.InvalidateMeasure());
+        Content = _shown;
         ClipToBounds = true;
         SetResourceReference(StyleProperty, "Bar.Button");
     }
 
-    public double NaturalWidth { get; private set; }
+    public StatusBarNaturalWidths Natural { get; private set; }
 
     internal BarSegment? Segment => _segment;
 
     internal TextBlock Text => _text;
+
+    internal BarSegmentContent Shown => _shown;
 
     public void Apply(BarWidgetView view, BarSegment? segment)
     {
@@ -532,24 +554,32 @@ internal sealed class BarSegmentButton : Button
             _content.Panel.InvalidateMeasure();
         }
 
+        // Only the look of it: whose action it is was replaced above. It asks for a layout itself where it needs one.
+        _shown.Apply(segment?.Visual, _content.Font(null));
+
         if (segment is { IsEnabled: true, Color: { } color })
         {
             if (_text.Foreground is not SolidColorBrush brush || _text.ReadLocalValue(TextBlock.ForegroundProperty) != brush || brush.Color != Color.FromRgb(color.Red, color.Green, color.Blue))
             {
                 _text.Foreground = BarContent.Brush(color);
             }
+
+            _shown.Ink = _text.Foreground;
         }
         else
         {
-            _text.SetResourceReference(TextBlock.ForegroundProperty, segment is { IsEnabled: true } ? "Bar.Foreground" : "Bar.Muted");
+            string resource = segment is { IsEnabled: true } ? "Bar.Foreground" : "Bar.Muted";
+            _text.SetResourceReference(TextBlock.ForegroundProperty, resource);
+            _shown.SetResourceReference(BarSegmentContent.InkProperty, resource);
         }
 
         BarToolTip.Set(this, segment?.ToolTip ?? view.ToolTip);
+        string visual = segment?.VisualText is { Length: > 0 } description ? $" ({description})" : string.Empty;
         string what = segment switch
         {
             null => view.AutomationName,
-            { IsEnabled: false } => $"{segment.Text}, disabled. {view.AutomationName}",
-            _ => $"{segment.Text}. {view.AutomationName}",
+            { IsEnabled: false } => $"{segment.Text}{visual}, disabled. {view.AutomationName}",
+            _ => $"{segment.Text}{visual}. {view.AutomationName}",
         };
         AutomationProperties.SetName(this, what);
     }
@@ -558,8 +588,11 @@ internal sealed class BarSegmentButton : Button
     {
         Measure(new Size(double.PositiveInfinity, height));
 
-        // Layout rounding may have rounded the text's width down, which would trim a text that fits.
-        NaturalWidth = Math.Min(StatusBarLayoutPolicy.MaxWidgetWidth, Math.Ceiling(DesiredSize.Width) + 1);
+        // From the label's own width, not by subtracting the decorations from a sum that was rounded to device pixels: with or without
+        // them, a label asks for the same. Layout rounding may have rounded its width down, which would trim a text that fits.
+        double without = _shown.MeasuredLabel + Math.Max(0, DesiredSize.Width - _shown.DesiredSize.Width);
+        double Width(double decorations) => Math.Min(StatusBarLayoutPolicy.MaxWidgetWidth, Math.Ceiling(without + decorations - Tolerance) + 1);
+        Natural = new StatusBarNaturalWidths(Width(0), Width(_shown.MeasuredIcon), Width(_shown.MeasuredIcon + _shown.MeasuredValue));
     }
 
     public void Release()

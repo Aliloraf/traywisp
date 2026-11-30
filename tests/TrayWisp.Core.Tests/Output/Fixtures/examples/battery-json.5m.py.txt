@@ -1,0 +1,2 @@
+TRAYWISP-JSON/1
+{"titles": [{"text": "Battery 81%", "visual": {"icon": "charging", "progress": 81}}], "items": [{"type": "item", "text": "Plugged in"}]}

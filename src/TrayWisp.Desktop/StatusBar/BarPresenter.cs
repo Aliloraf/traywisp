@@ -180,7 +180,9 @@ internal static class BarPresenter
 
             // TrayWisp's own lines first and in full, then the plugin's text: it cannot push them out or imitate them above.
             string own = identity + more + note;
-            string tip = item.Format.Tooltip is { } value ? "\n—\n" + DisplayText.Label(value) : string.Empty;
+            OutputVisual? visual = titles[i].Visual;
+            string tip = string.Join('\n', new[] { TrayPresenter.VisualText(visual, includeIcon: false), DisplayText.Label(item.Format.Tooltip) }.Where(line => line.Length > 0));
+            tip = tip.Length == 0 ? string.Empty : "\n—\n" + tip;
             segments.Add(new BarSegment(
                 text.Trim().Length == 0 ? "(blank)" : text,
                 DisplayText.Truncate(own + tip, MaxToolTipLength),
@@ -188,7 +190,9 @@ internal static class BarPresenter
                 Color(item.Format.Color, style, budget),
                 Size(item.Format.Size, style),
                 Font(item.Format.Font, isInstalled, budget),
-                binding));
+                binding,
+                visual,
+                TrayPresenter.VisualText(visual)));
         }
 
         return segments.MoveToImmutable();

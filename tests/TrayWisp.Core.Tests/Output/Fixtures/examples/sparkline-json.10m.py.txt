@@ -1,0 +1,2 @@
+TRAYWISP-JSON/1
+{"titles": [{"text": "Demo", "format": {"tooltip": "Demonstration data, not a measurement"}, "visual": {"icon": "activity", "sparkline": [95.0, 92.3, 84.9, 73.7, 59.8, 44.9, 30.6, 18.4, 9.6, 5.3, 6.0, 11.5, 21.2, 34.1, 48.7, 63.5, 76.8, 87.2, 93.4, 94.9, 91.4, 83.4, 71.7, 57.6, 42.7, 28.6, 16.8, 8.7, 5.1, 6.5, 12.7, 22.9]}}], "items": [{"type": "item", "text": "Demonstration data, not a measurement", "disabled": true}, {"type": "item", "text": "Latest value: 22.9"}]}

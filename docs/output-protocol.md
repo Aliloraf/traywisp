@@ -1,10 +1,10 @@
 # Output protocol
 
-This document specifies how TrayWisp parses the text a plugin prints: the SwiftBar/xbar-style format of header titles, a dropdown menu, formatting parameters and action parameters.
+This document specifies how TrayWisp parses the text a plugin prints: the SwiftBar/xbar-style format of header titles, a dropdown menu, formatting parameters and action parameters. Output whose first line selects TrayWisp's JSON protocol is specified in [json-output-protocol.md](json-output-protocol.md); everything else is text.
 
-**Status (Phase 2, used by Phase 4).** The parser described here is **implemented and tested** as a library in `TrayWisp.Core/Output`. The execution engine ([execution-engine.md](execution-engine.md)) captures, decodes and parses plugin output with it. TrayWisp still **cannot display** titles or menus (Phases 7 and 9). Parsed actions are inert data. Nothing in this phase opens a URL, starts a process or refreshes a plugin.
+**Status.** The parser described here is **implemented and tested** in `TrayWisp.Core/Output` (Phase 2). The execution engine ([execution-engine.md](execution-engine.md)) captures, decodes and parses plugin output with it. Titles and menus are shown by `traywisp run` and `validate-output` ([cli.md](cli.md)), as icon tooltips and menus in the notification area (Phase 7, [desktop-tray.md](desktop-tray.md)) and in the status bar (Phase 9, [status-bar.md](status-bar.md)). Parsed actions are inert data: the parser opens no URL, starts no process and refreshes no plugin, and the tray and the bar carry out an action only as specified in [output-actions.md](output-actions.md).
 
-Related documents: [plugin-format.md](plugin-format.md) (file names, metadata, discovery) and [security.md](security.md) (trust model).
+Related documents: [json-output-protocol.md](json-output-protocol.md) (the JSON protocol), [plugin-authoring.md](plugin-authoring.md) (how to write a plugin), [plugin-compatibility.md](plugin-compatibility.md), [plugin-format.md](plugin-format.md) (file names, metadata, discovery) and [security.md](security.md) (trust model).
 
 ## Contents
 
@@ -34,6 +34,9 @@ PluginOutputParser.Parse(text, isTruncated = false)   Core, pure function, never
       Items       MenuNode[]      → MenuItem | MenuSeparator
     Diagnostics   OutputDiagnostic[] (TW400–TW499, at most 256)
     DiagnosticsTruncated
+    Protocol      Text
+
+PluginOutputProtocol.Parse(text, isTruncated = false)   the entry point of the engine and the CLI: this parser for unmarked output
 ```
 
 | Type (`TrayWisp.Core.Output`) | Role |
@@ -63,6 +66,7 @@ The parser has no file system, process, network, clock or environment access. `C
 - **Line endings.** Lines end at LF. A CR immediately before an LF is part of the line ending, so LF and CRLF give identical results. A final LF ends the last line and does not start an empty one.
 - **Lone CR.** A CR that is not followed by LF is **not** a line break. It is a control character inside the line, and is replaced in display text (see [Text and Unicode](#text-and-unicode)). Because CR is white space, a line that consists only of CRs is blank, and a trailing CR does not stop a line from being a separator.
 - **Blank lines.** A line that is empty or consists only of white space (`char.IsWhiteSpace`, which includes spaces, tabs, CR and no-break spaces) is ignored everywhere, without a diagnostic. It still counts toward the line limit, the line-length limit and the line numbers. A blank line does not end a submenu.
+- **Marked output.** Output that starts (after an optional byte order mark) with the characters `TRAYWISP-JSON/` is not text: `PluginOutputProtocol.Parse`, which the engine and the CLI use, never passes it to this parser. This is the only text whose meaning Phase 10 changed. Called directly, `PluginOutputParser.Parse` treats such a line as any other.
 - **One frame.** The whole input is one output. A SwiftBar streaming delimiter makes the whole parse fail (`TW416`), because combining frames would show a menu the plugin never printed (see [Unsupported features](#unsupported-features)).
 
 ## Structure
@@ -193,7 +197,7 @@ Then **no parameter on the line is used**. The label is kept with default format
 | `disabled` | `true` or `false`: greyed out, not activatable. | `false` | **`true`** |
 | `checked` | `true` or `false`: show a check mark. | `false` | `false` |
 
-- **Where hints are applied:** menus apply `trim`, `length`, `tooltip`, `disabled` and `checked`. The status bar (Phase 9) also applies `color`, `size` and `font` to titles, within its own limits, and shows several titles side by side instead of rotating them ([status-bar.md](status-bar.md#plugin-formatting)).
+- **Where hints are applied** (of either protocol): menus apply `trim`, `length`, `tooltip`, `disabled` and `checked`. The status bar (Phase 9) also applies `color`, `size` and `font` to titles, within its own limits, and shows several titles side by side instead of rotating them ([status-bar.md](status-bar.md#plugin-formatting)).
 - **Booleans** are exactly `true` or `false`, ASCII case-insensitive. `yes`, `1`, `on` and `" true"` are invalid.
 - **Numbers** are parsed culture-independently. Only ASCII digits are accepted: no sign, exponent, group separator, decimal comma or white space. Arbitrarily long digit strings are rejected without overflow.
 - **`disabled` fails safe.** An invalid, duplicated or over-long `disabled` value counts as `disabled=true`, so a typo cannot make an item that was meant to be disabled clickable.
@@ -302,7 +306,7 @@ Any action problem suppresses the **whole** action. A partial action is never pr
 | `webview`, `webvieww`, `webviewh` | behaviour (open `href` in an embedded web view) | suppresses the action, `TW436`. A browser would be a different behaviour. |
 | `stdin` | behaviour (streamable plugins) | suppresses the action, `TW436` |
 | `~~~` line (SwiftBar streaming delimiter) | streaming | **the whole parse fails**, `TW416` Error: no titles, menu items or actions from any frame are exposed. A delimiter is a line that is exactly `~~~`, optionally followed by white space, in the header or the body. A label that merely contains `~~~` (`~~~~`, ` ~~~`, `~~~ x`, `~~~ \| refresh=true`) is an ordinary item. |
-| JSON output (first non-blank line starts with `{`) | protocol | `TW417`. The text is still parsed as text, usually as titles. The versioned JSON protocol is planned for Phase 10. Crossbar's JSON is not adopted. |
+| JSON output (first non-blank line starts with `{`) | protocol | `TW417`. The text is still parsed as text, usually as titles. The [JSON protocol](json-output-protocol.md) is selected only by its marker line, never by what the output looks like. Crossbar's JSON is not adopted. |
 
 On a line without action parameters, behavioural parameters are ignored with a `TW436` Warning.
 
@@ -371,7 +375,7 @@ The parser never throws for any input. It contains no exception handlers: invari
 | TW414 | MalformedSeparator | Warning | Even run of hyphens dropped. |
 | TW415 | ParentActionRemoved | Warning | Action removed from an item with a submenu. |
 | TW416 | StreamingNotSupported | Error | `~~~` streaming delimiter. Fatal. |
-| TW417 | JsonNotSupported | Warning | JSON-looking output parsed as text. |
+| TW417 | JsonNotSupported | Warning | JSON-looking output without the protocol marker, parsed as text. |
 | TW420 | UnsafeText | Warning | Characters in a label or tooltip replaced or removed. |
 | TW430 | MalformedParameters | Error | Parameter syntax error; all parameters of the line ignored. |
 | TW431 | TooManyParameters | Error | Over 64 parameters; all ignored. |
@@ -387,6 +391,8 @@ The parser never throws for any input. It contains no exception handlers: invari
 | TW443 | ConflictingActions | Error | Both `href` and `shell`/`bash`. |
 | TW444 | OrphanedActionParameter | Error | `paramN` or `terminal` without a command. |
 | TW445 | DisabledItemAction | Info | Action of a disabled item not exposed. |
+
+`TW450`–`TW462` belong to the [JSON protocol](json-output-protocol.md#diagnostics), which also uses some of the codes above, always as fatal errors except `TW404` and `TW420`.
 
 ## Compatibility with SwiftBar, xbar and Crossbar
 
@@ -414,7 +420,7 @@ TrayWisp implements a **documented subset** of the SwiftBar and xbar text output
 | `alternate`, `key`/`shortcut`, `webview*`, `stdin` | Supported by SwiftBar or xbar. | Not supported; they suppress the action. |
 | `image`, `templateImage`, `sfimage`, `sfconfig`, `sfcolor`, `sfsize`, `badge`, `ansi`, `md`, `emojize`, `symbolize` | Supported. | Not supported; ignored. No Base64 decoding, ANSI, Markdown, emoji shortcodes or symbols. |
 | Streaming (`~~~`, `swiftbar.type=streamable`) | SwiftBar. | Not supported; a `~~~` line fails the whole parse (`TW416`). |
-| Crossbar JSON output | Crossbar. | Not supported (planned TrayWisp JSON protocol in Phase 10 is separate). |
+| Crossbar JSON output | Crossbar. | Not supported. TrayWisp's own [JSON protocol](json-output-protocol.md) is separate. |
 | Crossbar `bash='cmd --flag'` command strings | Crossbar examples pass a whole command line. | **Not adopted.** The value is one executable name; `bash=/usr/bin/open -a Safari` is malformed (unquoted spaces). |
 
 **Uncertainties in the reference behaviour.** The references do not specify the following, and the TrayWisp rules above are deliberate choices rather than reproductions:

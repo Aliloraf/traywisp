@@ -11,6 +11,13 @@ internal static class OutputRenderer
 {
     public const int MaxLabelLength = 1024;
 
+    public static string Protocol(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Json1 => "JSON, version 1",
+        OutputProtocol.Unsupported => "unsupported (the first line starts with the reserved protocol marker)",
+        _ => "text",
+    };
+
     public static void WriteHuman(HumanWriter writer, PluginOutput output)
     {
         writer.Value("Titles", output.Titles.Length.ToString(CultureInfo.InvariantCulture));
@@ -23,6 +30,11 @@ internal static class OutputRenderer
                 using (writer.Indent())
                 {
                     WriteItemDetails(writer, title.Item);
+                    if (title.Visual is { } visual)
+                    {
+                        writer.Field("visual", visual.ToDescription(), TerminalText.Kind.Label, MaxLabelLength);
+                    }
+
                     if (!title.ShowInDropdown)
                     {
                         writer.Line("not shown in the menu (dropdown=false)");
@@ -52,6 +64,11 @@ internal static class OutputRenderer
             writer.WriteStartObject();
             WriteItemProperties(writer, title.Item);
             writer.WriteBoolean("showInDropdown", title.ShowInDropdown);
+            if (title.Visual is { } visual)
+            {
+                WriteVisual(writer, visual);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -99,6 +116,7 @@ internal static class OutputRenderer
 
     private static void WriteItemDetails(HumanWriter writer, MenuItem item)
     {
+        WriteFormat(writer, item.Format);
         if (item.Format.Tooltip is not null)
         {
             writer.Field("tooltip", item.Format.Tooltip, TerminalText.Kind.Label, MaxLabelLength);
@@ -155,6 +173,104 @@ internal static class OutputRenderer
         }
     }
 
+    // Formatting hints other than the tooltip, which has its own line. Trimming is on by default.
+    private static void WriteFormat(HumanWriter writer, TextFormat format)
+    {
+        if (format.Color is { } color)
+        {
+            writer.Value("color", color.Light == color.Dark ? color.Light.ToString() : $"{color.Light} (light), {color.Dark} (dark)");
+        }
+
+        if (format.Font is not null)
+        {
+            writer.Field("font", format.Font, TerminalText.Kind.Text, MaxLabelLength);
+        }
+
+        if (format.Size is double size)
+        {
+            writer.Value("size", size.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        if (format.Length is int length)
+        {
+            writer.Value("length", length.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (!format.Trim)
+        {
+            writer.Value("trim", "false");
+        }
+    }
+
+    // An optional object: written only where a formatting hint other than the tooltip was given.
+    private static void WriteFormatJson(Utf8JsonWriter writer, TextFormat format)
+    {
+        if (format is { Color: null, Font: null, Size: null, Length: null, Trim: true })
+        {
+            return;
+        }
+
+        writer.WriteStartObject("format");
+        if (format.Color is { } color)
+        {
+            writer.WriteStartObject("color");
+            writer.WriteString("light", color.Light.ToString());
+            writer.WriteString("dark", color.Dark.ToString());
+            writer.WriteEndObject();
+        }
+
+        if (format.Font is not null)
+        {
+            writer.SafeString("font", format.Font);
+        }
+
+        if (format.Size is double size)
+        {
+            writer.WriteNumber("size", size);
+        }
+
+        if (format.Length is int length)
+        {
+            writer.WriteNumber("length", length);
+        }
+
+        writer.WriteBoolean("trim", format.Trim);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteVisual(Utf8JsonWriter writer, OutputVisual visual)
+    {
+        writer.WriteStartObject("visual");
+        if (visual.Icon is { } icon)
+        {
+            writer.WriteString("icon", OutputIcons.GetName(icon));
+        }
+
+        if (visual.Progress is double progress)
+        {
+            writer.WriteNumber("progress", progress);
+        }
+
+        if (visual.Badge is not null)
+        {
+            writer.SafeString("badge", visual.Badge);
+        }
+
+        if (!visual.Sparkline.IsEmpty)
+        {
+            writer.WriteStartArray("sparkline");
+            foreach (double sample in visual.Sparkline)
+            {
+                writer.WriteNumberValue(sample);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.SafeString("description", visual.ToDescription());
+        writer.WriteEndObject();
+    }
+
     private static void WriteNodesJson(Utf8JsonWriter writer, IEnumerable<MenuNode> nodes)
     {
         writer.WriteStartArray();
@@ -186,6 +302,7 @@ internal static class OutputRenderer
         writer.SafeString("text", item.Text);
         writer.SafeString("displayText", item.ToDisplayText());
         writer.SafeString("tooltip", item.Format.Tooltip);
+        WriteFormatJson(writer, item.Format);
         writer.WriteBoolean("disabled", item.IsDisabled);
         writer.WriteBoolean("checked", item.IsChecked);
         writer.WritePropertyName("action");

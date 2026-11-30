@@ -8,7 +8,7 @@ using TrayWisp.Runtime.Execution;
 namespace TrayWisp.Cli.Commands;
 
 // traywisp validate-output: decodes and parses plugin output from redirected standard input with exactly the engine's
-// decoder and the Phase 2 parser. Nothing is run, opened or resolved, and the trust store is not touched.
+// decoder and protocol dispatcher (text format or JSON protocol). Nothing is run, opened or resolved, and the trust store is not touched.
 internal static class ValidateOutputCommand
 {
     // The execution engine's standard output limit, so anything that validates here fits a real run's capture.
@@ -54,6 +54,7 @@ internal static class ValidateOutputCommand
                 writer.WriteStartObject();
                 WriteInput(writer, MaxInputBytes + 1L, exceeded: true, encoding: null, request.Truncated);
                 writer.WriteNull("parseStatus");
+                writer.WriteNull("protocol");
                 writer.WriteNull("diagnosticsTruncated");
                 writer.WriteNull("output");
                 writer.WriteEndObject();
@@ -70,6 +71,7 @@ internal static class ValidateOutputCommand
                 writer.WriteStartObject();
                 WriteInput(writer, length, exceeded: false, encoding: null, request.Truncated);
                 writer.WriteNull("parseStatus");
+                writer.WriteNull("protocol");
                 writer.WriteNull("diagnosticsTruncated");
                 writer.WriteNull("output");
                 writer.WriteEndObject();
@@ -78,7 +80,7 @@ internal static class ValidateOutputCommand
             return result;
         }
 
-        PluginOutputParseResult parsed = PluginOutputParser.Parse(text, isTruncated: request.Truncated);
+        PluginOutputParseResult parsed = PluginOutputProtocol.Parse(text, isTruncated: request.Truncated);
         result.AddRange(parsed.Diagnostics.Select(CliDiagnostic.From));
         bool valid = parsed.Status == OutputParseStatus.Complete;
         if (!valid)
@@ -94,6 +96,7 @@ internal static class ValidateOutputCommand
             writer.WriteStartObject();
             WriteInput(writer, length, exceeded: false, encoding, request.Truncated);
             writer.WriteString("parseStatus", parsed.Status.ToString());
+            writer.WriteString("protocol", parsed.Protocol.ToString());
             writer.WriteBoolean("diagnosticsTruncated", parsed.DiagnosticsTruncated);
             writer.WritePropertyName("output");
             if (valid)
@@ -110,6 +113,7 @@ internal static class ValidateOutputCommand
         result.Human = writer =>
         {
             writer.Value("Input", $"{CommandSupport.Bytes(length)}, {encoding}" + (request.Truncated ? ", marked as truncated" : string.Empty));
+            writer.Value("Protocol", OutputRenderer.Protocol(parsed.Protocol));
             writer.Value("Result", valid ? "valid" : "INVALID (rejected as a whole; nothing is shown)");
             if (valid)
             {
