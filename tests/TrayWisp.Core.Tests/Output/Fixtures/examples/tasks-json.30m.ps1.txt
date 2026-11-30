@@ -1,0 +1,53 @@
+TRAYWISP-JSON/1
+{
+    "titles":  [
+                   {
+                       "text":  "Tasks",
+                       "format":  {
+                                      "tooltip":  "Demonstration data"
+                                  },
+                       "visual":  {
+                                      "icon":  "check",
+                                      "badge":  "2"
+                                  }
+                   }
+               ],
+    "items":  [
+                  {
+                      "type":  "item",
+                      "text":  "Open tasks: 2",
+                      "disabled":  true
+                  },
+                  {
+                      "type":  "item",
+                      "text":  "All tasks",
+                      "children":  [
+                                       {
+                                           "type":  "item",
+                                           "text":  "Water the plants",
+                                           "checked":  true
+                                       },
+                                       {
+                                           "type":  "item",
+                                           "text":  "Read \"Release notes\"",
+                                           "checked":  false
+                                       },
+                                       {
+                                           "type":  "item",
+                                           "text":  "Back up C:\\Users\\Example",
+                                           "checked":  false
+                                       }
+                                   ]
+                  },
+                  {
+                      "type":  "separator"
+                  },
+                  {
+                      "type":  "item",
+                      "text":  "Refresh now",
+                      "action":  {
+                                     "type":  "refresh"
+                                 }
+                  }
+              ]
+}

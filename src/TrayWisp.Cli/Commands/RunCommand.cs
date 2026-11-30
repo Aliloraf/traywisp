@@ -112,6 +112,7 @@ internal static class RunCommand
             writer.WriteBoolean("trustCheckCancelled", cancelledAfterRun);
             writer.WriteBoolean("withheldByFinalCheck", deniedByFinalCheck);
             writer.WriteEndObject();
+            writer.NullableEnum("outputProtocol", run.OutputProtocol);
             writer.WritePropertyName("output");
             if (shown is null)
             {
@@ -166,6 +167,7 @@ internal static class RunCommand
                     writer.Line("Output (confirmed by a trust check after the run; actions are inert):");
                     using (writer.Indent())
                     {
+                        writer.Value("Protocol", OutputRenderer.Protocol(run.OutputProtocol ?? OutputProtocol.Text));
                         OutputRenderer.WriteHuman(writer, shown!);
                     }
 

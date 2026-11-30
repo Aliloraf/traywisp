@@ -1,0 +1,2 @@
+TRAYWISP-JSON/1
+{"titles": [{"text": "CPU 23%", "format": {"tooltip": "Processor utilization during one second"}, "visual": {"icon": "cpu", "progress": 23}}], "items": [{"type": "item", "text": "Logical processors: 16"}, {"type": "separator"}, {"type": "item", "text": "Refresh now", "action": {"type": "refresh"}}]}

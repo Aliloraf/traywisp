@@ -8,6 +8,8 @@ This document specifies how TrayWisp carries out the actions of plugin output (P
 
 **The status bar** (Phase 9, [status-bar.md](status-bar.md)) offers the same actions in its titles and menus. It creates bindings from the same snapshots and hands them to the same `ActionCoordinator`, so everything below, including *one external action at a time*, applies over tray and bars together.
 
+**The JSON protocol** (Phase 10, [json-output-protocol.md](json-output-protocol.md#actions)) describes the same three actions in another notation (`{"type":"url",…}`, `{"type":"command",…}`, `{"type":"refresh"}`, with `refreshAfter` for `refresh=true`), checked by the same rules and parsed into the same types. Nothing below depends on the protocol. A title's visual is decoration: it has no action of its own, and it is not part of a binding. A new run is a new publication with new bindings, also when titles, visuals and actions are the same, and a binding of the earlier one is stale.
+
 ## Contents
 
 - [Summary](#summary)

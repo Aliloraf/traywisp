@@ -27,6 +27,41 @@ public sealed class OutputFixtureTests
         Assert.All(result.Output.Items.Cast<MenuItem>(), item => Assert.Null(item.Action));
     }
 
+    // The examples that print the JSON protocol, through the dispatcher that runs and validate-output use.
+    [Theory]
+    [InlineData("cpu-json.1m.py", "CPU 23%", "icon cpu, progress 23%", 3)]
+    [InlineData("memory-json.1m.py", "RAM 61%", "icon memory, progress 61%", 2)]
+    [InlineData("battery-json.5m.py", "Battery 81%", "icon charging, progress 81%", 1)]
+    [InlineData("sparkline-json.10m.py", "Demo", "icon activity, sparkline of 32 values (0 to 100): latest 22.9, lowest 5.1, highest 95", 2)]
+    [InlineData("tasks-json.30m.ps1", "Tasks", "icon check, badge \"2\"", 4)]
+    public void JsonExampleOutputIsAcceptedWithoutDiagnostics(string plugin, string title, string visual, int items)
+    {
+        PluginOutputParseResult result = PluginOutputProtocol.Parse(ReadFixture("examples", plugin + ".txt"));
+
+        Assert.Equal(OutputProtocol.Json1, result.Protocol);
+        Assert.Equal(OutputParseStatus.Complete, result.Status);
+        Assert.Empty(result.Diagnostics);
+        OutputTitle only = Assert.Single(result.Output.Titles);
+        Assert.Equal((title, visual), (only.Item.Text, only.Visual!.ToDescription()));
+        Assert.Equal(items, result.Output.Items.Length);
+    }
+
+    [Fact]
+    public void TheTasksExampleHasANestedMenuAndARefreshAction()
+    {
+        Assert.Equal(
+            Lines(
+                "title 'Tasks' tooltip='Demonstration data'",
+                "item 'Open tasks: 2' disabled",
+                "item 'All tasks'",
+                "  item 'Water the plants' checked",
+                "  item 'Read \"Release notes\"'",
+                "  item 'Back up C:\\Users\\Example'",
+                "separator",
+                "item 'Refresh now' refresh"),
+            Render(PluginOutputProtocol.Parse(ReadFixture("examples", "tasks-json.30m.ps1.txt")).Output));
+    }
+
     [Fact]
     public void EveryExamplePluginHasAnOutputFixture()
     {

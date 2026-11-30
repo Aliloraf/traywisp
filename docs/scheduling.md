@@ -261,6 +261,8 @@ A run's output is published only if all of these hold, and the final commit of o
 
 Otherwise nothing is published and earlier output is withdrawn (`NotPublished`, `TW730` or `TW731`).
 
+**The output budget** (32 MiB over all plugins) counts an estimate of the retained *model*, not of the printed text: `PluginSchedulingPolicy.EstimateRetainedOutputCost` adds up titles, entries, strings, arrays, formats, actions and, since Phase 10, visuals (an object, a badge string, and a sparkline's array of eight bytes per sample). It is the same for output of both protocols: a title without a visual costs what it always did, whatever printed it. It saturates instead of overflowing. What replaces or withdraws output releases its cost. It is a budget, not a measurement: CLR layouts differ, and memory of the interface (WPF elements, drawings, menus), of snapshots a consumer keeps, and of runs in progress is not included.
+
 **Withheld output.** Retained output is shown in `ScheduledPlugin.Output` only while no trust decision is pending for the plugin and its latest applied trust observation approves exactly the approval the output was produced under. While a plugin is suspended (missing from an incomplete scan, root unavailable or replaced, back after uncertainty) its output is therefore withheld at once, kept (and counted) but not published, and a fresh check either shows it again or withdraws it. Further rules:
 
 - Successful **empty** output is valid and replaces earlier output.

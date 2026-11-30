@@ -364,6 +364,14 @@ public sealed class RealInterpreterTests : IDisposable
             Assert.NotEmpty(result.Output!.Titles);
             Assert.NotEmpty(result.Output.Items);
             Assert.DoesNotContain(result.OutputDiagnostics, d => d.Severity == Core.Plugins.PluginDiagnosticSeverity.Error);
+            bool json = name.Contains("-json.", StringComparison.Ordinal);
+            Assert.Equal(json ? Core.Output.OutputProtocol.Json1 : Core.Output.OutputProtocol.Text, result.OutputProtocol);
+            Assert.Equal(json, result.Output.Titles.Any(title => title.Visual is not null));
+            if (json)
+            {
+                AssertJsonExample(name, result.Output);
+            }
+
             if (name == ClockExample)
             {
                 AssertClockWeekItem(result, before, DateTime.Now);
@@ -371,6 +379,83 @@ public sealed class RealInterpreterTests : IDisposable
         }
 
         Assert.SkipWhen(skipped.Count > 0, "Not run: " + string.Join(", ", skipped));
+    }
+
+    // What a JSON example printed just now: its visual belongs to its label, and nothing was reported.
+    private static void AssertJsonExample(string name, Core.Output.PluginOutput output)
+    {
+        Core.Output.OutputTitle title = Assert.Single(output.Titles);
+        Core.Output.OutputVisual visual = title.Visual!;
+        switch (name)
+        {
+            case "cpu-json.1m.py":
+                Assert.Equal((Core.Output.OutputIcon.Cpu, $"CPU {visual.ToShortText()}"), (visual.Icon!.Value, title.Item.Text));
+                Assert.Contains(output.Items.OfType<Core.Output.MenuItem>(), item => item.Action is Core.Output.RefreshAction);
+                break;
+            case "memory-json.1m.py":
+                Assert.Equal((Core.Output.OutputIcon.Memory, $"RAM {visual.ToShortText()}"), (visual.Icon!.Value, title.Item.Text));
+                break;
+            case "battery-json.5m.py":
+                Assert.Contains(visual.Icon!.Value, new[] { Core.Output.OutputIcon.Battery, Core.Output.OutputIcon.Charging });
+                break;
+            case "sparkline-json.10m.py":
+                Assert.Equal(32, visual.Sparkline.Length);
+                break;
+            case TasksExample:
+                AssertTasksExample(output);
+                break;
+            default:
+                Assert.Fail($"No expectation for {name}.");
+                break;
+        }
+    }
+
+    private const string TasksExample = "tasks-json.30m.ps1";
+
+    private static void AssertTasksExample(Core.Output.PluginOutput output)
+    {
+        Core.Output.OutputTitle title = Assert.Single(output.Titles);
+        Assert.Equal(("Tasks", "icon check, badge \"2\""), (title.Item.Text, title.Visual!.ToDescription()));
+        Assert.Equal(4, output.Items.Length);
+        var all = Assert.IsType<Core.Output.MenuItem>(output.Items[1]);
+        Assert.Equal(["Water the plants", "Read \"Release notes\"", @"Back up C:\Users\Example"], all.Children.Cast<Core.Output.MenuItem>().Select(item => item.Text));
+        Assert.IsType<Core.Output.MenuSeparator>(output.Items[2]);
+        Assert.IsType<Core.Output.RefreshAction>(Assert.IsType<Core.Output.MenuItem>(output.Items[3]).Action);
+    }
+
+    // Each Python JSON example by itself, so that none of them depends on what else is installed.
+    [Theory]
+    [InlineData("cpu-json.1m.py")]
+    [InlineData("memory-json.1m.py")]
+    [InlineData("battery-json.5m.py")]
+    [InlineData("sparkline-json.10m.py")]
+    public async Task AJsonExampleRunsWithPython(string name)
+    {
+        string? examples = FindExamples();
+        Assert.SkipWhen(examples is null, "The repository's plugins/examples directory was not found.");
+        PluginExecutionResult result = await RunAsync(name, File.ReadAllText(Path.Combine(examples, name)), [Python]);
+        Assert.True(result.Succeeded, $"{result.Status}: {string.Join(" | ", result.OutputDiagnostics)} | stderr: {result.StandardError}");
+        Assert.Equal(Core.Output.OutputProtocol.Json1, result.OutputProtocol);
+        Assert.Empty(result.OutputDiagnostics);
+        Assert.Empty(result.StandardError);
+        AssertJsonExample(name, result.Output!);
+    }
+
+    // The JSON example with each PowerShell there is: their ConvertTo-Json differ in layout and in what they escape.
+    [Theory]
+    [InlineData(WindowsPowerShell)]
+    [InlineData(PowerShell7)]
+    public async Task TheTasksExampleRunsWithEachPowerShell(string name)
+    {
+        string interpreter = name == WindowsPowerShell ? RequireWindowsPowerShell() : RequirePowerShell7();
+        string? examples = FindExamples();
+        Assert.SkipWhen(examples is null, "The repository's plugins/examples directory was not found.");
+        PluginExecutionResult result = await RunAsync(TasksExample, File.ReadAllText(Path.Combine(examples, TasksExample)), [name], new PluginExecutionOptions { PowerShellPath = interpreter });
+        Assert.True(result.Succeeded, $"{result.Status}: {string.Join(" | ", result.OutputDiagnostics)} | stderr: {result.StandardError}");
+        Assert.Equal(Core.Output.OutputProtocol.Json1, result.OutputProtocol);
+        Assert.Empty(result.OutputDiagnostics);
+        Assert.Empty(result.StandardError);
+        AssertTasksExample(result.Output!);
     }
 
     private const string ClockExample = "clock.1m.ps1";

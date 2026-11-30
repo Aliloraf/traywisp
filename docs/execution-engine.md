@@ -27,8 +27,8 @@ PluginExecutionService.RunAsync(root, pluginId, runOptions, token)       one ent
  10. normal end: tracked processes still in the job are terminated and their exit confirmed;
      anything else: terminate the job and the process tree; bounded cleanup either way
  11. lease released (after the process is gone, or cleanup gave up)
- 12. complete stdout only: strict decoding → PluginOutputParser.Parse(text, isTruncated: false)
-     incomplete stdout: PluginOutputParser.Parse(…, isTruncated: true), which always fails (TW405)
+ 12. complete stdout only: strict decoding → PluginOutputProtocol.Parse(text, isTruncated: false)
+     incomplete stdout: PluginOutputProtocol.Parse(…, isTruncated: true), which always fails (TW405)
 → PluginExecutionResult (immutable): status, approval identity, paths, timings, exit code, capture, cleanup,
   output (only when Succeeded), diagnostics TW600–TW699 + trust TW500–TW599 + parser TW400–TW499
 ```
@@ -273,13 +273,13 @@ These are observations of how the interpreters behave, not guarantees TrayWisp c
 
 ## Parser integration
 
-The decoded text goes to the unchanged Phase 2 parser, `PluginOutputParser.Parse`, with all of its limits and diagnostics (see [output-protocol.md](output-protocol.md)).
+The decoded text goes to `PluginOutputProtocol.Parse`, which selects the protocol by the first line and applies exactly one parser, with all of its limits and diagnostics: the text parser ([output-protocol.md](output-protocol.md)) or, for output marked `TRAYWISP-JSON/1`, the JSON parser ([json-output-protocol.md](json-output-protocol.md)). Capture, decoding, supervision and the rules below are the same for both, and standard error is never part of either. A rejected JSON document fails the run like any other fatal parser result; it is never parsed as text.
 
 - **Incomplete stdout is never parsed as complete input.** Whenever capture was incomplete (overflow, timeout, cancellation, read failure, termination before end-of-file), the parser is called with `isTruncated: true` and returns its failed result (`TW405`). This does not depend on a final line feed or on how complete the text looks: a menu printed before a timeout, or `param1=doc` cut from `param1=document.txt`, is never published.
 - Complete stdout that decoded successfully is parsed for every launched run, so its diagnostics are available. But **only a `Succeeded` run publishes output**: exit code 0, complete capture, successful decoding and a non-failed parse. A nonzero exit, invalid encoding or a fatal parser result (`OutputParsingFailed`, `TW644`) publishes nothing, even if the text parsed.
-- Recoverable parser diagnostics (an invalid colour, an unknown parameter, a suppressed action) keep the rest of the output, as specified in Phase 2.
+- Recoverable parser diagnostics of text (an invalid colour, an unknown parameter, a suppressed action) keep the rest of the output. A JSON document has none except conversions of display text: it is accepted or rejected whole.
 - Empty standard output with exit code 0 is a success with no titles and no items.
-- The parser's own limits still apply: 1 MiB of output can be captured, but the parser accepts at most 262,144 characters and 16,384 characters per line.
+- The parser's own limits still apply: 1 MiB of output can be captured, but the parser accepts at most 262,144 characters and, for text, 16,384 characters per line.
 - **Parsed actions stay inert.** Nothing runs commands, opens URLs or refreshes plugins (tested: only the plugin's own process is started).
 
 ## Results
@@ -302,6 +302,7 @@ The decoded text goes to the unchanged Phase 2 parser, `PluginOutputParser.Parse
 | `StandardErrorBytes`, `StandardErrorTruncated`, `StandardError` | Capture of stderr and its bounded display text. |
 | `Cleanup` | See [Process cleanup](#process-cleanup). |
 | `Output` | The parsed `PluginOutput`, **only** when `Succeeded` (and then always with `Approval`). |
+| `OutputProtocol` | The protocol the complete, decoded output selected (`Text`, `Json1` or `Unsupported`), accepted or not; `null` when nothing was parsed as complete output. |
 | `Diagnostics`, `TrustDiagnostics`, `OutputDiagnostics` | `TW600`–`TW699`, `TW500`–`TW599` and `TW400`–`TW499`, each with its own bound. |
 
 ### Statuses and precedence

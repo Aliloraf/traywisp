@@ -15,7 +15,7 @@ public sealed class ExamplePluginsTests
 
         PluginDiscoveryResult result = PluginDiscovery.Discover(examples, cancellationToken: TestContext.Current.CancellationToken);
 
-        string[] expected = ["battery.5m.py", "clock.1m.ps1", "cpu.1m.py", "day-progress.10m.py", "hello.js", "memory.1m.py"];
+        string[] expected = ["battery-json.5m.py", "battery.5m.py", "clock.1m.ps1", "cpu-json.1m.py", "cpu.1m.py", "day-progress.10m.py", "hello.js", "memory-json.1m.py", "memory.1m.py", "sparkline-json.10m.py", "tasks-json.30m.ps1"];
         Assert.Equal(expected, result.Plugins.Select(plugin => plugin.Id.Value));
         Assert.Empty(result.Diagnostics);
         Assert.All(result.Plugins, plugin =>
@@ -25,7 +25,7 @@ public sealed class ExamplePluginsTests
             Assert.NotNull(plugin.Metadata.Description);
             Assert.Equal(PluginExecutionSupport.Supported, plugin.FileName.ExecutionSupport);
         });
-        string[] titles = ["Battery", "Clock", "Processor", "Day progress", "Hello", "Memory"];
+        string[] titles = ["Battery (JSON)", "Battery", "Clock", "Processor (JSON)", "Processor", "Day progress", "Hello", "Memory (JSON)", "Memory", "Sparkline demonstration (JSON)", "Tasks demonstration (JSON)"];
         Assert.Equal(titles, result.Plugins.Select(plugin => plugin.DisplayTitle));
     }
 

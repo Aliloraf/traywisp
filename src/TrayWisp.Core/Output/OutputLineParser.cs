@@ -385,11 +385,18 @@ internal static class OutputLineParser
         return value || string.Equals(text, "false", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsValidExecutable(string value) =>
+    /// <summary>
+    /// Whether <paramref name="value"/> can name an executable: visible, without surrounding white space and without unsafe
+    /// characters. Says nothing about whether it can be started.
+    /// </summary>
+    internal static bool IsValidExecutable(string value) =>
         !OutputText.IsBlank(value)
         && !char.IsWhiteSpace(value[0])
         && !char.IsWhiteSpace(value[^1])
         && OutputText.IsSafeValue(value);
+
+    /// <summary>Whether <paramref name="value"/> can be a font name hint. Not checked for availability.</summary>
+    internal static bool IsValidFontName(string value) => value.Length <= MaxFontNameLength && !OutputText.IsBlank(value) && OutputText.IsSafeValue(value);
 
     /// <summary>
     /// Accepts only an absolute <c>http://</c> or <c>https://</c> URL with a host, written using only the
@@ -604,7 +611,7 @@ internal static class OutputLineParser
             string? font = null;
             if (Read(Key.Font, PluginDiagnosticSeverity.Warning, Ignored, out string fontText, out int fontColumn) == ValueState.Present)
             {
-                if (fontText.Length <= MaxFontNameLength && !OutputText.IsBlank(fontText) && OutputText.IsSafeValue(fontText))
+                if (IsValidFontName(fontText))
                 {
                     font = fontText;
                 }

@@ -13,8 +13,8 @@ This roadmap is **tentative**. Scope and order beyond the current phase may chan
 | 6 | CLI and plugin diagnostics | **Complete** |
 | 7 | Native Windows system tray | **Complete** |
 | 8 | Plugin management interface | **Complete** |
-| 9 | Customizable status bar | **Implemented** (awaiting review) |
-| 10 | Extended plugin protocol and ecosystem | Planned |
+| 9 | Customizable status bar | **Complete** |
+| 10 | Extended plugin protocol and ecosystem | **Implemented** (awaiting review) |
 | 11 | Performance, security audit, packaging and release | Planned |
 
 ## Phase 0: Project foundation (complete)
@@ -156,7 +156,7 @@ Specified in [plugin-management.md](plugin-management.md).
 
 Not in Phase 8: a persistent history of scheduled runs, bulk approval, a plugin editor, downloads or updates, a settings dialog, theming options, status bar, autostart, IPC, manual GUI verification.
 
-## Phase 9: Customizable status bar (implemented, awaiting review)
+## Phase 9: Customizable status bar (complete)
 
 Specified in [status-bar.md](status-bar.md).
 
@@ -172,11 +172,18 @@ Specified in [status-bar.md](status-bar.md).
 
 Not in Phase 9: app bars, layouts per monitor, drag and drop, title rotation, images, themes beyond light, dark and own colours, the JSON output protocol, autostart, IPC, manual GUI verification.
 
-## Phase 10: Extended plugin protocol and ecosystem
+## Phase 10: Extended plugin protocol and ecosystem (implemented, awaiting review)
 
-- A documented, versioned JSON output protocol alongside the text format.
-- Plugin authoring documentation and examples.
-- Automatic downloading or updating of plugins stays out of scope unless [security.md](security.md#out-of-scope-for-initial-releases) is revised first.
+Specified in [json-output-protocol.md](json-output-protocol.md), [plugin-authoring.md](plugin-authoring.md) and [plugin-compatibility.md](plugin-compatibility.md).
+
+- Core: a documented, versioned JSON output protocol alongside the text format, selected only by its exact first line (`TRAYWISP-JSON/1`) in one shared dispatcher (`PluginOutputProtocol`); a strict, bounded parser on `Utf8JsonReader` that accepts a document whole or not at all; the same model, formatting and actions as text, checked by the same code; a small immutable visual model (14 built-in icons, progress, badge, sparkline) on titles; retained-output accounting for it.
+- Runtime: the dispatcher after the unchanged capture and decoding; everything else is unchanged.
+- CLI: `validate-output` and `run` name the protocol and show formatting and visuals as data; the report's schema version 1 got optional properties only.
+- Desktop: visuals drawn in the status bar from locally authored shapes, in the segment's one element, with the width labels leave; plain-text equivalents in tooltips, menus and accessible names. Provenance, confirmations, coordinator, menus and windows are unchanged.
+- A JSON Schema (`schemas/plugin-output-v1.schema.json`) with tests against drift, five example plugins, and documentation for authors.
+- Diagnostics `TW450`–`TW462`.
+
+Not in Phase 10: downloading, updating, importing, deleting or translating plugins; a catalogue; images, custom icons or colours of visuals; visuals in menus; streaming; new action types; `terminal=true`; animation; manual GUI verification. Automatic downloading or updating of plugins stays out of scope unless [security.md](security.md#out-of-scope-for-initial-releases) is revised first.
 
 ## Phase 11: Performance, security audit, packaging and release
 

@@ -8,7 +8,9 @@ namespace TrayWisp.Core.Output;
 /// <summary>
 /// Stable identifiers for output-parsing diagnostics, shown as <c>TW400</c>–<c>TW499</c>. The range is
 /// separate from <see cref="PluginDiagnosticCode"/> (<c>TW100</c>–<c>TW399</c>). Numeric values are part of the
-/// documented protocol (see docs/output-protocol.md) and must not be renumbered.
+/// documented protocol (see docs/output-protocol.md) and must not be renumbered. <c>TW450</c> and above belong to the JSON
+/// protocol (docs/json-output-protocol.md), which also uses some of the codes below: always for fatal errors, except
+/// <see cref="DiagnosticLimitReached"/> and <see cref="UnsafeText"/>.
 /// </summary>
 public enum OutputDiagnosticCode
 {
@@ -51,7 +53,7 @@ public enum OutputDiagnosticCode
     /// <summary>A SwiftBar streaming delimiter (a line that is exactly <c>~~~</c>) was found. Streaming is not supported. Fatal.</summary>
     StreamingNotSupported = 416,
 
-    /// <summary>The output looks like JSON. Only the text format is supported; it was parsed as text.</summary>
+    /// <summary>The output looks like JSON but has no protocol marker; it was parsed as text.</summary>
     JsonNotSupported = 417,
 
     /// <summary>Control characters, line separators, invalid UTF-16 or directional formatting characters in display text were replaced or removed.</summary>
@@ -98,6 +100,45 @@ public enum OutputDiagnosticCode
 
     /// <summary>A disabled item declared an action. The action was not exposed.</summary>
     DisabledItemAction = 445,
+
+    /// <summary>The output starts with the reserved protocol marker, but not with that of a supported version. Fatal.</summary>
+    UnsupportedProtocolVersion = 450,
+
+    /// <summary>The output is marked as JSON, but what follows is not exactly one well-formed JSON document. Fatal.</summary>
+    MalformedJson = 451,
+
+    /// <summary>The JSON document is nested deeper than the structural limit. Fatal.</summary>
+    JsonDepthExceeded = 452,
+
+    /// <summary>The JSON document is not one object. Fatal.</summary>
+    InvalidJsonStructure = 453,
+
+    /// <summary>A property occurs more than once in an object of the JSON document, in any spelling. Fatal.</summary>
+    DuplicateProperty = 454,
+
+    /// <summary>A property is not known, or not allowed in the object it occurs in. Fatal.</summary>
+    UnknownProperty = 455,
+
+    /// <summary>A value of the JSON document has the wrong type; nothing is converted, and null is never accepted. Fatal.</summary>
+    InvalidPropertyType = 456,
+
+    /// <summary>A required property is missing. Fatal.</summary>
+    MissingProperty = 457,
+
+    /// <summary>A value of the JSON document is out of range, too long or not one of the accepted values. Fatal.</summary>
+    InvalidPropertyValue = 458,
+
+    /// <summary>A title's visual is invalid: a value out of range, an unacceptable badge, or none or several of the alternatives. Fatal.</summary>
+    InvalidVisual = 459,
+
+    /// <summary>The name of an icon is not one of the built-in icons. Fatal.</summary>
+    UnsupportedIcon = 460,
+
+    /// <summary>The JSON document contains an unpaired UTF-16 surrogate, literally or as an escape. Fatal.</summary>
+    InvalidUnicode = 461,
+
+    /// <summary>A structured action is invalid as a whole: an unknown type, a property of another type, or an item that cannot have one. Fatal.</summary>
+    InvalidStructuredAction = 462,
 }
 
 /// <summary>

@@ -42,8 +42,9 @@ internal enum BarWidgetState
 }
 
 // One displayed title: display text, the formatting that is applied, and the exact output item it shows. Binding is the title's
-// own action, bound to the publication the text comes from; null when a click opens the plugin's menu instead.
-internal sealed record BarSegment(string Text, string ToolTip, bool IsEnabled, OutputColor? Color, double? FontSize, string? FontFamily, OutputActionBinding? Binding);
+// own action, bound to the publication the text comes from; null when a click opens the plugin's menu instead. Visual is what is
+// drawn beside the text, and VisualText the same in words, as display text: decoration of this title, with no action of its own.
+internal sealed record BarSegment(string Text, string ToolTip, bool IsEnabled, OutputColor? Color, double? FontSize, string? FontFamily, OutputActionBinding? Binding, OutputVisual? Visual = null, string VisualText = "");
 
 // One widget. Segments are empty for a placeholder, which shows Placeholder and has no action.
 internal sealed record BarWidgetView(PluginId Id, BarWidgetState State, ImmutableArray<BarSegment> Segments, string Placeholder, string ToolTip, string AutomationName)

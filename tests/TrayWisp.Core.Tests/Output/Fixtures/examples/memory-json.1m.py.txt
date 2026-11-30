@@ -1,0 +1,2 @@
+TRAYWISP-JSON/1
+{"titles": [{"text": "RAM 61%", "visual": {"icon": "memory", "progress": 61}}], "items": [{"type": "item", "text": "In use: 9.8 GiB"}, {"type": "item", "text": "Total: 15.9 GiB"}]}

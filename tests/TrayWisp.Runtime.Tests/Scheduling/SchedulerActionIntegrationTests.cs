@@ -74,6 +74,40 @@ public sealed class SchedulerActionIntegrationTests : IAsyncLifetime
         Assert.Equal(OutputActionBindingStatus.Stale, _scheduler.CheckActionBinding(binding));
     }
 
+    // The same end to end for a title of the JSON protocol: exact argument boundaries, the program's own output discarded even
+    // when it is a valid document, and the follow-up refresh.
+    [Fact]
+    public async Task AJsonCommandRunsItsProgramWithExactArgumentsAndItsOutputIsNoPluginOutput()
+    {
+        string report = _env.MarkerPath("report");
+        string script = Path.Combine(_env.Trust.Base, "json action.txt");
+        File.WriteAllText(script, $"out TRAYWISP-JSON/1\nout {{\"titles\":[{{\"text\":\"Forged\"}}]}}\nreport-to {report}\n");
+        string[] arguments = ["", "a b", "\"q\"", "back\\", script];
+        string json = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            titles = new[] { new { text = "Run", visual = new { icon = "cpu", progress = 1 }, action = new { type = "command", executable = _env.Helper, arguments, refreshAfter = true } } },
+        });
+        _env.Approved("p.ps1", "out TRAYWISP-JSON/1", "out " + json);
+        _scheduler = new PluginScheduler(_env.Service(), _env.Root, new PluginSchedulerOptions { ReconciliationInterval = TimeSpan.FromHours(1) });
+        await _scheduler.StartAsync(Token).WaitAsync(Bound, Token);
+        Assert.Equal(Core.Scheduling.RefreshRequestStatus.Accepted, _scheduler.RequestRefresh(PluginId.Create("p.ps1")));
+        ScheduledPlugin plugin = (await WaitForAsync(snapshot => snapshot.Find(PluginId.Create("p.ps1"))?.Output is not null)).Find(PluginId.Create("p.ps1"))!;
+        Assert.Equal(1, plugin.Output!.Output.Titles[0].Visual!.Progress);
+
+        OutputActionBinding binding = OutputActionBinding.Create(plugin, plugin.Output.Output.Titles[0].Item)!;
+        CommandActionResult result = await _scheduler.RunCommandActionAsync(binding, cancellationToken: Token).WaitAsync(Bound, Token);
+        Assert.Equal(CommandActionStatus.Succeeded, result.Status);
+        using (var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(report)))
+        {
+            Assert.Equal(arguments, document.RootElement.GetProperty("args").EnumerateArray().Select(argument => argument.GetString()!));
+        }
+
+        PluginSchedulerSnapshot refreshed = await WaitForAsync(snapshot => snapshot.Find(PluginId.Create("p.ps1"))!.Output is { } output && output.RunId != binding.RunId);
+        Assert.Equal("Run", Assert.Single(refreshed.Find(PluginId.Create("p.ps1"))!.Output!.Output.Titles).Item.Text);
+        Assert.Equal(OutputActionBindingStatus.Stale, _scheduler.CheckActionBinding(binding));
+        Assert.Equal(3, _env.ProcessStarts);
+    }
+
     [Fact]
     public async Task ARevocationInTheStoreIsDeniedByTheLaunchTimeCheckBeforeAnyProcessStarts()
     {

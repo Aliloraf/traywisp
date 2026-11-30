@@ -146,7 +146,7 @@ States differ in shape, not only colour, and every shape has a dark outline and 
 <identity>        (only when <name> is not already the identity)
 ```
 
-- **Name:** the first header title of the current published output (display text, trimmed); else the metadata title; else the plugin identity. Titles and metadata are untrusted display text, never identity.
+- **Name:** the first title of the current published output (display text, trimmed), followed by the value of its visual in parentheses, if it has one and the title does not say it already (`CPU (24%)`, `Mail (3)`, `Load (latest 42)`; see [json-output-protocol.md](json-output-protocol.md#how-it-is-shown)); else the metadata title; else the plugin identity. Titles and metadata are untrusted display text, never identity.
 - **Status:** fixed host text: Up to date; Up to date (no output); No output yet; Waiting to run; Running; Running an output action; Stopping; Last run failed / Last N runs failed; Blocked: process cleanup unconfirmed; Not runnable: unsupported language; Disabled; Unavailable: not confirmed by the latest scan; Checking approval; Approval required; Unavailable: cannot be verified.
 - **Identity:** the root-relative path, shortened in the middle to 48 characters so that two plugins with the same title, or long paths that differ near their end, stay distinguishable.
 
@@ -154,7 +154,7 @@ The whole tooltip is at most **127 characters** (NotifyIcon's limit, the 128-cha
 
 ## Menus
 
-Right-clicking a plugin icon opens its menu, built from the latest applied snapshot at that moment (never from raw output, never parsed again):
+Right-clicking a plugin icon opens its menu, built from the latest applied snapshot at that moment (never from raw output, never parsed again; the same for both output protocols):
 
 ```text
 Plugin: <identity>                          (TrayWisp, disabled header)
@@ -172,7 +172,7 @@ How to approve this plugin…                 (TrayWisp, only while approval is 
 
 Without published output the plugin section is "(No output available.)"; with empty successful output, "(The plugin printed no menu.)".
 
-**Supported presentation:** labels with `trim` and `length` applied (`MenuItem.ToDisplayText`), separators, nested submenus, `disabled=true`, `checked=true` and `tooltip=`. **Not supported (ignored):** `color`, `font` and `size` (native menu typography and system colours are always used, for readability and so that plugin entries cannot imitate TrayWisp's own), images and SF Symbols, title rotation, and every SwiftBar/xbar behavioural parameter the parser already rejects. This is a documented subset, not full SwiftBar compatibility.
+**Supported presentation:** labels with `trim` and `length` applied (`MenuItem.ToDisplayText`), separators, nested submenus, `disabled=true`, `checked=true` and `tooltip=`. A title's visual (JSON protocol) is in its entry's tooltip, in words, above the plugin's own tooltip; nothing is drawn in menus, and icons never show anything of a plugin. **Not supported (ignored):** `color`, `font` and `size` (native menu typography and system colours are always used, for readability and so that plugin entries cannot imitate TrayWisp's own), images and SF Symbols, title rotation, and every SwiftBar/xbar behavioural parameter the parser already rejects. This is a documented subset, not full SwiftBar compatibility.
 
 **Actions.** An entry whose action may be carried out gets a command bound to its exact published output ([output-actions.md](output-actions.md#provenance)). Entries whose action can never be carried out in this version, `terminal=true` and programs that are not given as a fully qualified local `.exe` path, are shown but disabled, with a TrayWisp tooltip saying why. Disabled items and items with submenus have no action (parser rule). Opening a menu, rendering it, an Explorer restart or a new snapshot never activates anything.
 
