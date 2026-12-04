@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using TrayWisp.Core.Execution;
@@ -9,6 +10,7 @@ using TrayWisp.Runtime.Tests.Plugins;
 using TrayWisp.Runtime.Tests.Trust;
 using TrayWisp.Runtime.Trust;
 using Xunit;
+using Xunit.Sdk;
 
 namespace TrayWisp.Runtime.Tests.Execution;
 
@@ -18,6 +20,19 @@ namespace TrayWisp.Runtime.Tests.Execution;
 [SupportedOSPlatform("windows")]
 public sealed class ExecutionAuthorizationTests : IDisposable
 {
+    // From the call of RunAsync until the controlled helper shows that it is running. Everything before the helper's first
+    // instruction counts (scheduling of the run, interpreter resolution, the trust check, process creation), on a machine
+    // that may be running several test processes at once.
+    private static readonly TimeSpan StartupDeadline = TimeSpan.FromSeconds(60);
+
+    // How long the helper waits to be released, counted from its own start, and therefore independent of the startup
+    // deadline. It covers noticing the startup and the assertions made meanwhile.
+    private const int HelperWaitMilliseconds = 60_000;
+
+    // Counted from the process start. Longer than the helper's own wait, so a helper that is never released reports it
+    // (exit 98) instead of being terminated as timed out.
+    private static readonly TimeSpan HelperRunTimeout = TimeSpan.FromSeconds(90);
+
     private readonly ExecutionTestEnvironment _env = ExecutionTestEnvironment.Create();
 
     public void Dispose() => _env.Dispose();
@@ -285,15 +300,15 @@ public sealed class ExecutionAuthorizationTests : IDisposable
     {
         string release = _env.MarkerPath("release");
         string started = _env.MarkerPath("started");
-        string script = _env.Write("dir/a.ps1", $"write-file {started}|", $"wait-file {release}|20000", "out done");
+        string script = _env.Write("dir/a.ps1", $"write-file {started}|", $"wait-file {release}|{HelperWaitMilliseconds}", "out done");
         _env.Trust.Approve(_env.TrustService, "dir/a.ps1");
         string directory = Path.GetDirectoryName(script)!;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ExecutionTestEnvironment.Token);
 
-        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(), "dir/a.ps1", TimeSpan.FromSeconds(30));
-        PluginExecutionResult result;
+        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(), "dir/a.ps1", HelperRunTimeout, cancellation.Token);
         try
         {
-            WaitForFile(started);
+            await WaitForStartAsync(started, run, StartupDeadline, ExecutionTestEnvironment.Token);
 
             // While the plugin runs: no ordinary write, replacement, deletion or rename of the file or its directory.
             Assert.Throws<IOException>(() => File.WriteAllText(script, "out replaced\n"));
@@ -307,17 +322,129 @@ public sealed class ExecutionAuthorizationTests : IDisposable
 
             // Reading stays possible, for editors and for the interpreter itself.
             Assert.Contains("wait-file", File.ReadAllText(script), StringComparison.Ordinal);
-        }
-        finally
-        {
+
+            // The run was still in progress for every assertion above. Only now is the helper released: a helper that
+            // ended earlier, or was never released, does not succeed.
+            Assert.False(run.IsCompleted, "The run ended before the helper was released.");
             File.WriteAllText(release, string.Empty);
-            result = await run;
         }
+        catch
+        {
+            await CancelAndDrainAsync(cancellation, run);
+            throw;
+        }
+
+        PluginExecutionResult result = await run;
 
         Assert.Equal(PluginExecutionStatus.Succeeded, result.Status);
         AssertFileReleased(script);
         Directory.Move(directory, directory + "-moved");
         Directory.Move(directory + "-moved", directory);
+    }
+
+    [Fact]
+    public async Task WaitingForAStartEndsWhenTheRunEndsFirst()
+    {
+        _env.Approved("a.ps1", "exit 3");
+        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(), "a.ps1", HelperRunTimeout);
+
+        FailException failure = await Assert.ThrowsAsync<FailException>(() => WaitForStartAsync(_env.MarkerPath("never"), run, StartupDeadline, ExecutionTestEnvironment.Token));
+
+        Assert.Contains("ended before the plugin was seen running: NonZeroExitCode, exit 3.", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("process starts 1, marker absent", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WaitingForAStartFailsWhenTheRunEndsEvenIfTheMarkerExists()
+    {
+        _env.Approved("a.ps1", MarkerScript("a"));
+        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(), "a.ps1", HelperRunTimeout);
+        Assert.Equal(PluginExecutionStatus.Succeeded, (await run).Status);
+
+        FailException failure = await Assert.ThrowsAsync<FailException>(() => WaitForStartAsync(_env.MarkerPath("a"), run, StartupDeadline, ExecutionTestEnvironment.Token));
+
+        Assert.Contains("ended before the plugin was seen running: Succeeded, exit 0.", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("marker present", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WaitingForAStartReportsTheExceptionOfAFailedRun()
+    {
+        Task<PluginExecutionResult> run = Task.FromException<PluginExecutionResult>(new InvalidDataException("broken"));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => WaitForStartAsync(_env.MarkerPath("never"), run, StartupDeadline, ExecutionTestEnvironment.Token));
+    }
+
+    [Fact]
+    public async Task WaitingForAStartContinuesUntilADelayedMarkerAppears()
+    {
+        string gate = _env.MarkerPath("gate");
+        string started = _env.MarkerPath("started");
+        string release = _env.MarkerPath("release");
+        _env.Approved("a.ps1", $"wait-file {gate}|{HelperWaitMilliseconds}", $"write-file {started}|", $"wait-file {release}|{HelperWaitMilliseconds}", "out done");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ExecutionTestEnvironment.Token);
+        var launched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hooks = new ExecutionTestHooks { ProcessStarted = _ => launched.TrySetResult() };
+
+        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(hooks: hooks), "a.ps1", HelperRunTimeout, cancellation.Token);
+        try
+        {
+            // The marker cannot exist before the gate opens, however long the helper has been running.
+            Task waiting = WaitForStartAsync(started, run, StartupDeadline, ExecutionTestEnvironment.Token);
+            await launched.Task.WaitAsync(StartupDeadline, ExecutionTestEnvironment.Token);
+            Assert.False(waiting.IsCompleted);
+            File.WriteAllText(gate, string.Empty);
+            await waiting;
+            Assert.False(run.IsCompleted);
+            File.WriteAllText(release, string.Empty);
+        }
+        catch
+        {
+            await CancelAndDrainAsync(cancellation, run);
+            throw;
+        }
+
+        Assert.Equal(PluginExecutionStatus.Succeeded, (await run).Status);
+    }
+
+    [Fact]
+    public async Task AStartThatIsNeverSeenFailsAndItsRunIsCancelledAndAwaited()
+    {
+        _env.Approved("a.ps1", $"wait-file {_env.MarkerPath("release")}|{HelperWaitMilliseconds}");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ExecutionTestEnvironment.Token);
+        var launched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hooks = new ExecutionTestHooks { ProcessStarted = _ => launched.TrySetResult() };
+        Task<PluginExecutionResult> run = _env.RunAsync(_env.Service(hooks: hooks), "a.ps1", HelperRunTimeout, cancellation.Token);
+        FailException failure;
+        try
+        {
+            await launched.Task.WaitAsync(StartupDeadline, ExecutionTestEnvironment.Token);
+            failure = await Assert.ThrowsAsync<FailException>(() => WaitForStartAsync(_env.MarkerPath("never"), run, TimeSpan.Zero, ExecutionTestEnvironment.Token));
+        }
+        finally
+        {
+            await CancelAndDrainAsync(cancellation, run);
+        }
+
+        Assert.Contains("The plugin did not start.", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("process starts 1, marker absent", failure.Message, StringComparison.Ordinal);
+        PluginExecutionResult result = await run;
+        Assert.Equal(PluginExecutionStatus.Cancelled, result.Status);
+        Assert.Equal(ProcessCleanupStatus.Terminated, result.Cleanup.Status);
+        AssertFileReleased(_env.Trust.PluginPath("a.ps1"));
+    }
+
+    [Fact]
+    public async Task WaitingForAStartRespectsCancellation()
+    {
+        var run = new TaskCompletionSource<PluginExecutionResult>();
+        using var cancellation = new CancellationTokenSource();
+
+        Task waiting = WaitForStartAsync(_env.MarkerPath("never"), run.Task, StartupDeadline, cancellation.Token);
+        Assert.False(waiting.IsCompleted);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
     }
 
     [Fact]
@@ -413,13 +540,48 @@ public sealed class ExecutionAuthorizationTests : IDisposable
         File.Move(path + ".released", path);
     }
 
-    private static void WaitForFile(string path)
+    // Waits, without blocking a thread, until the helper has created its startup marker and its run is still in progress.
+    // Fails at once when the run ends first, and at the deadline otherwise. A caller that resumes late looks for the
+    // marker before it looks at the deadline.
+    private async Task WaitForStartAsync(string marker, Task<PluginExecutionResult> run, TimeSpan deadline, CancellationToken token)
     {
         var watch = Stopwatch.StartNew();
-        while (!File.Exists(path))
+        while (true)
         {
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), "The plugin did not start.");
-            Thread.Sleep(10);
+            token.ThrowIfCancellationRequested();
+            if (run.IsCompleted)
+            {
+                // Throws the run's own exception if it has one.
+                PluginExecutionResult result = await run;
+                Assert.Fail($"The run ended before the plugin was seen running: {result.Status}, exit {result.ExitCode}. {Describe()}");
+            }
+
+            if (File.Exists(marker))
+            {
+                return;
+            }
+
+            if (watch.Elapsed >= deadline)
+            {
+                Assert.Fail($"The plugin did not start. {Describe()}");
+            }
+
+            // Never continues on the timer thread.
+            await Task.WhenAny(run, Task.Delay(TimeSpan.FromMilliseconds(20), token)).ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
+
+        // No process start: the run was still before or in Process.Start (scheduling, resolution, trust check, creation).
+        // A process start without a marker: the helper itself was not running yet, or could not write it.
+        string Describe() => string.Create(
+            CultureInfo.InvariantCulture,
+            $"After {watch.Elapsed.TotalSeconds:0.0} s: run {run.Status}, process starts {_env.ProcessStarts}, marker {(File.Exists(marker) ? "present" : "absent")}, thread pool threads {ThreadPool.ThreadCount}, pending work items {ThreadPool.PendingWorkItemCount}, processors {Environment.ProcessorCount}.");
+    }
+
+    // After a failure: a run that has not launched anything yet never does, and a running helper is terminated. The run is
+    // always awaited, and its outcome never replaces the failure being reported.
+    private static async Task CancelAndDrainAsync(CancellationTokenSource cancellation, Task run)
+    {
+        await cancellation.CancelAsync();
+        await run.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
     }
 }
